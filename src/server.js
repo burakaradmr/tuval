@@ -807,7 +807,7 @@ function createApp(o = {}) {
       if (s.planSubmitted && !protoChanged && (s.planHash === hash || (layerPlanHash && s.layerPlanHash === layerPlanHash))) {
         if (s.previewUrl && !hasBefore(s)) schedulePreview(s.id, 'before', 0);
         save();
-        return [200, { ok: true, duplicate: true, preview_error: previewError, rejected: s.status === 'rejected', revision: s.revision, phase: phase(s), hook_warning: hookWarning, lockedRejected, access: accessInfo() }];
+        return [200, { ok: true, duplicate: true, preview_error: previewError, rejected: s.status === 'rejected', revision: s.revision, phase: phase(s), hook_warning: hookWarning, lockedRejected, access: accessInfo(s.id) }];
       }
       let bumped = false;
       const bump = () => { if (!bumped) { s.revision++; s.status = 'pending'; bumped = true; } };
@@ -893,7 +893,7 @@ function createApp(o = {}) {
       if (protoChanged) finishPrototype(s);
       flush(s.id);
       if (s.previewUrl && !hasBefore(s)) schedulePreview(s.id, 'before', 0);
-      return [200, { ok: true, revision: s.revision, phase: phase(s), conflicts, lockedRejected, preview_error: previewError, hook_warning: hookWarning, access: accessInfo(), decisions: decisionsOf(s.id).map((d) => ({ id: d.id, targetId: d.targetId, version: d.version })) }];
+      return [200, { ok: true, revision: s.revision, phase: phase(s), conflicts, lockedRejected, preview_error: previewError, hook_warning: hookWarning, access: accessInfo(s.id), decisions: decisionsOf(s.id).map((d) => ({ id: d.id, targetId: d.targetId, version: d.version })) }];
     },
     'POST /api/gate': (b, req, res) => {
       if (!ID_RE.test(b.session_id || '')) return [400, { error: 'session_id gecersiz' }];
@@ -1834,12 +1834,59 @@ function createApp(o = {}) {
   const IMG_ROUTE = /^\/api\/sessions\/[^/]+\/(?:(?:prototype|fidelity)\/[a-z0-9][a-z0-9-]{0,39}|preview\/(?:before|live))\.png$/;
   let bootstrap = null;
   let browserSession = null;
+  const remoteOpenTokens = new Map(); // value -> { expires, sessionId } (yalniz uzak ayni-kullanici Tailscale esleri icin, tek kullanim)
   let activeTailscale = null; // { ip, magicDns } yalniz acikca tailscale etkinlestirildiginde dolu
   let tsServer = null;
   let ctlServer = null;
   const secret = () => crypto.randomBytes(32).toString('hex');
   const matches = (a, b) => typeof a === 'string' && typeof b === 'string' &&
     Buffer.byteLength(a) === Buffer.byteLength(b) && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+  const verifyRemotePeer = typeof o.verifyRemotePeer === 'function' ? o.verifyRemotePeer : uzak.verifyRemoteTailscalePeer;
+  function pruneRemoteOpenTokens(now = Date.now()) {
+    for (const [k, v] of remoteOpenTokens) {
+      if (!v || now >= v.expires) remoteOpenTokens.delete(k);
+    }
+    while (remoteOpenTokens.size > 20) {
+      const oldest = remoteOpenTokens.keys().next().value;
+      if (oldest === undefined) break;
+      remoteOpenTokens.delete(oldest);
+    }
+  }
+  function issueRemoteOpenToken(sessionId) {
+    if (!activeTailscale) return null;
+    const sid = typeof sessionId === 'string' && ID_RE.test(sessionId) ? sessionId : null;
+    pruneRemoteOpenTokens();
+    // Ayni oturum icin gecerli bir jeton zaten varsa yeniden kullan (tekrarli plan cagrilari kullanici baglantisini yakmasin).
+    if (sid) {
+      for (const [existingToken, entry] of remoteOpenTokens) {
+        if (entry && entry.sessionId === sid) {
+          entry.expires = Date.now() + (o.remoteOpenTtlMs ?? 15 * 60 * 1000);
+          return existingToken;
+        }
+      }
+    }
+    const token = secret();
+    remoteOpenTokens.set(token, {
+      expires: Date.now() + (o.remoteOpenTtlMs ?? 15 * 60 * 1000),
+      sessionId: sid,
+    });
+    pruneRemoteOpenTokens();
+    return token;
+  }
+  function issueSessionPage(res, origin, targetPath = '/') {
+    // Onay yetkisi KOKENE BAGLI baslik sirridir: sessionStorage yalniz ayni sema+host+PORT'tan okunur.
+    // Cerezler porta bagli degildir (ayni makinedeki baska porta da gider); bu yuzden cerez yalniz
+    // ekran goruntusu (GET .png) okur, hicbir karar/yazma yetkisi tasimaz.
+    browserSession = { value: secret(), img: secret(), origin };
+    const nonce = crypto.randomBytes(16).toString('base64');
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
+      'content-security-policy': `default-src 'none'; script-src 'nonce-${nonce}'; frame-ancestors 'none'`,
+      'set-cookie': `${cookieName}=${browserSession.img}; Path=/api/; HttpOnly; SameSite=Strict` });
+    const safeTarget = typeof targetPath === 'string' && targetPath.startsWith('/') ? targetPath : '/';
+    return res.end(`<!doctype html><meta charset="utf-8"><title>Tuval</title><script nonce="${nonce}">` +
+      `try{sessionStorage.setItem('tuval_ui',${JSON.stringify(browserSession.value)});location.replace(${JSON.stringify(safeTarget)});}` +
+      `catch(e){document.body.textContent='Tuval: tarayici oturum deposu kullanilamiyor.';}</script>`);
+  }
   function getSetupUrl() {
     const address = server.address();
     if (!address) throw new Error('Listen before requesting the setup URL');
@@ -1852,11 +1899,13 @@ function createApp(o = {}) {
       ? { enabled: true, ip: activeTailscale.ip, magicDns: activeTailscale.magicDns || null }
       : { enabled: false, ip: null, magicDns: null };
   }
-  function accessInfo() {
+  function accessInfo(sessionIdForOpen) {
     const addr = server.address();
+    const remoteOpenToken = sessionIdForOpen ? issueRemoteOpenToken(sessionIdForOpen) : null;
     return uzak.buildPublicAccessInfo({
       port: addr ? addr.port : (Number(process.env.TUVAL_PORT) || 7788),
       tailscale: tailscaleInfo(),
+      remoteOpenToken,
     });
   }
   function isAllowedHostName(hostname) {
@@ -1881,28 +1930,56 @@ function createApp(o = {}) {
     }
     const origin = `http://${parsedOrigin.host}`; // URL port 80'i dusurur; tarayicinin Origin bicimiyle ayni
     if ((parsedOrigin.port || '80') !== String(server.address().port)) return respond(res, 403, { error: 'port reddedildi' });
-    if ((req.headers.origin && String(req.headers.origin).toLowerCase() !== origin) ||
-        (req.headers['sec-fetch-site'] && !['same-origin', 'none'].includes(req.headers['sec-fetch-site']))) {
-      return respond(res, 403, { error: 'origin reddedildi' });
-    }
     let url;
     try { url = new URL(req.url, 'http://x'); } catch { return respond(res, 400, { error: 'gecersiz adres' }); }
+    const isRemoteOpenNav = req.method === 'GET' && url.pathname === '/open' &&
+      (!req.headers['sec-fetch-mode'] || req.headers['sec-fetch-mode'] === 'navigate') &&
+      (!req.headers['sec-fetch-dest'] || req.headers['sec-fetch-dest'] === 'document');
+    if ((req.headers.origin && String(req.headers.origin).toLowerCase() !== origin) ||
+        (req.headers['sec-fetch-site'] && !['same-origin', 'none'].includes(req.headers['sec-fetch-site']) &&
+          !(isRemoteOpenNav && req.headers['sec-fetch-site'] === 'cross-site'))) {
+      return respond(res, 403, { error: 'origin reddedildi' });
+    }
+    if (req.method === 'GET' && url.pathname === '/open') {
+      if (!activeTailscale) {
+        return respond(res, 403, { error: 'yalniz_uzak_tailscale_cihazi', message: 'Dogrudan uzak erisim yalniz Tailscale aktifken kullanilabilir.' });
+      }
+      if ((req.headers['sec-fetch-mode'] && req.headers['sec-fetch-mode'] !== 'navigate') ||
+          (req.headers['sec-fetch-dest'] && req.headers['sec-fetch-dest'] !== 'document') ||
+          req.headers['sec-purpose'] || req.headers['purpose']) {
+        return respond(res, 403, { error: 'gezinme_gerekli' });
+      }
+      // GUVENLIK: Once cekirdek TCP socket remoteAddress uzerinden uzak ayni-kullanici Tailscale esini dogrula.
+      // Sunucunun kendisi (127.0.0.1 veya activeTailscale.ip) ASLA kabul edilmez ve jetonu tuketemez.
+      const peer = verifyRemotePeer(req.socket && req.socket.remoteAddress, { selfIp: activeTailscale.ip });
+      if (!peer || !peer.ok) {
+        return respond(res, 403, { error: 'yalniz_uzak_tailscale_cihazi', reason: (peer && peer.reason) || 'reddedildi',
+          message: 'Bu baglanti yalniz ayni Tailnet kullanicisina ait uzak bir cihazdan (telefon/bilgisayar) acilabilir; sunucunun kendisinden acilamaz.' });
+      }
+      pruneRemoteOpenTokens();
+      const given = url.searchParams.get('t');
+      let matchedKey = null;
+      for (const k of remoteOpenTokens.keys()) {
+        if (matches(given, k)) { matchedKey = k; break; }
+      }
+      if (!matchedKey) {
+        return respond(res, 403, { error: 'baglanti_gecersiz_veya_suresi_dolmus', message: 'Onay baglantisi gecersiz, kullanilmis veya suresi dolmus.' });
+      }
+      const entry = remoteOpenTokens.get(matchedKey);
+      remoteOpenTokens.delete(matchedKey); // Tek kullanim: yanittan ONCE senkron tuketilir.
+      if (entry && entry.sessionId && model.sessions[entry.sessionId]) {
+        addEvent(entry.sessionId, 'remote_peer_open', { peer_ip: peer.ip, peer_host: clip(String(peer.hostName || ''), 80) });
+        save();
+      }
+      const targetPath = entry && entry.sessionId ? `/?session=${encodeURIComponent(entry.sessionId)}` : '/';
+      return issueSessionPage(res, origin, targetPath);
+    }
     if (req.method === 'GET' && url.pathname === '/bootstrap') {
       if (!bootstrap || Date.now() >= bootstrap.expires || !matches(url.searchParams.get('key'), bootstrap.value)) {
         return respond(res, 403, { error: 'kurulum baglantisi gecersiz veya suresi dolmus' });
       }
       bootstrap = null; // Consume synchronously, before sending any response.
-      // Onay yetkisi COKENE BAGLI baslik sirridir: sessionStorage yalniz ayni sema+host+PORT'tan okunur.
-      // Cerezler porta bagli degildir (ayni makinedeki baska porta da gider); bu yuzden cerez yalniz
-      // ekran goruntusu (GET .png) okur, hicbir karar/yazma yetkisi tasimaz.
-      browserSession = { value: secret(), img: secret(), origin };
-      const nonce = crypto.randomBytes(16).toString('base64');
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
-        'content-security-policy': `default-src 'none'; script-src 'nonce-${nonce}'; frame-ancestors 'none'`,
-        'set-cookie': `${cookieName}=${browserSession.img}; Path=/api/; HttpOnly; SameSite=Strict` });
-      return res.end(`<!doctype html><meta charset="utf-8"><title>Tuval</title><script nonce="${nonce}">` +
-        `try{sessionStorage.setItem('tuval_ui',${JSON.stringify(browserSession.value)});location.replace('/');}` +
-        `catch(e){document.body.textContent='Tuval: tarayici oturum deposu kullanilamiyor.';}</script>`);
+      return issueSessionPage(res, origin, '/');
     }
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
       let html;

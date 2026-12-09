@@ -323,7 +323,7 @@ test('CLI JSON/stdin/base64 bayraklari, bekleme ciktisi ve cikis kodlari korunur
     const d = (await f.call('GET', '/api/sessions/' + session)).decisions[0];
     assert.equal(r.stdout, 'Tuval plani gonderildi.\nrevizyon: 1\ndurum: awaiting_approval\nkararlar:\n  - ' + d.id + '  card  v1\n' +
       'Tuval onay baglantisi:\n  - Yerel: ' + f.url + '/\n' +
-      '  (Kullanici notu — ajan `tuval url` komutunu ASLA calistirmaz: yeni bir tarayici/sekmede ilk kez aciyorsaniz guvenlik geregi tek kullanimlik oturum linki icin kendi terminalinizde `tuval url` calistirin; onay anahtari ajana verilmez.)\n' +
+      '  (Kullanici notu — ajan `tuval url` komutunu ASLA calistirmaz: yerel sunucuda ilk kez aciyorsaniz kendi terminalinizde `tuval url` calistirin; onay anahtari ajana verilmez.)\n' +
       'Kullanici onayi bekleniyor (Tuval arayuzu)...\nHenuz onay yok. Kod YAZMA ve turu BITIRME; beklemeye devam etmek icin su komutu calistir:\nnode ' + JSON.stringify(PLAN.replace(/\\/g, '/')) + ' --session ' + session + ' --wait\n');
   }
   const waited = await cli(f, ['--session', 'MISSING', '--wait']);

@@ -3,6 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const readline = require('node:readline');
@@ -81,10 +82,15 @@ test('POST /api/session ve /api/plan Tailscale aktifken telefon adresini doner, 
   assert.equal(pRes.status, 200);
   assert.equal(pRes.json.access.tailscaleIpUrl, `http://100.101.102.103:${port}/`);
   assert.equal(pRes.json.access.tailscaleDnsUrl, `http://phone-test.tailnet.ts.net:${port}/`);
+  assert.match(pRes.json.access.tailscaleOpenUrl, new RegExp(`^http://100\\.101\\.102\\.103:${port}/open\\?t=[0-9a-f]{64}$`));
+  assert.match(pRes.json.access.tailscaleDnsOpenUrl, new RegExp(`^http://phone-test\\.tailnet\\.ts\\.net:${port}/open\\?t=[0-9a-f]{64}$`));
   assert.ok(!JSON.stringify(pRes.json).includes(bootKey), 'bootstrap anahtari /api/plan yanitinda olmamali');
   assert.ok(!JSON.stringify(pRes.json).includes('bootstrap?key='));
 
-  // Guvenlik siniri: ajan donen adresi kullanarak kendi planini onaylayamaz (401/403).
+  // Guvenlik siniri: ajan donen /open baglantisini sunucunun kendisinden (127.0.0.1) ASLA kullanamaz (403).
+  const openPath = new URL(pRes.json.access.tailscaleOpenUrl).pathname + new URL(pRes.json.access.tailscaleOpenUrl).search;
+  const selfOpenAttempt = await fetch(`${baseUrl}${openPath}`);
+  assert.equal(selfOpenAttempt.status, 403);
   const unauthState = await fetch(`${baseUrl}/api/state`);
   assert.equal(unauthState.status, 401);
   const selfApprove = await request('POST', '/api/sessions/ts-s1/approve', { expectedRevision: 1 }, { baseUrl, token: AGENT });
@@ -147,11 +153,129 @@ test('MCP tuval_plan bloklamadan hemen doner ve Tailscale baglantisini sohbet on
   assert.equal(out.structuredContent.status, 'pending');
   assert.equal(out.structuredContent.submittedOnly, true);
   assert.equal(out.structuredContent.access.tailscaleIpUrl, `http://100.101.102.103:${port}/`);
-  assert.match(out.content[0].text, new RegExp(`http://100\\.101\\.102\\.103:${port}/`));
-  assert.match(out.content[0].text, new RegExp(`http://studio\\.tailnet\\.ts\\.net:${port}/`));
+  assert.match(out.structuredContent.access.tailscaleOpenUrl, new RegExp(`^http://100\\.101\\.102\\.103:${port}/open\\?t=[0-9a-f]{64}$`));
+  assert.match(out.content[0].text, new RegExp(`http://100\\.101\\.102\\.103:${port}/open\\?t=[0-9a-f]{64}`));
+  assert.match(out.content[0].text, new RegExp(`http://studio\\.tailnet\\.ts\\.net:${port}/open\\?t=[0-9a-f]{64}`));
   assert.match(out.content[0].text, /sohbet ekraninda.*Tuval onay baglantisini/);
   assert.match(out.content[0].text, /tuval_bekle/);
   assert.doesNotMatch(out.content[0].text, /bootstrap\?key=/);
+});
+
+test('verifyRemoteTailscalePeer: yalniz ayni kullanicinin uzak (self olmayan, sharee olmayan) Tailscale cihazini kabul eder', () => {
+  const status = {
+    BackendState: 'Running',
+    Self: { TailscaleIPs: ['100.121.10.92'], UserID: 42 },
+    Peer: {
+      phone: { HostName: 'Redmi', OS: 'android', TailscaleIPs: ['100.106.239.57'], UserID: 42, ShareeNode: false },
+      laptop: { HostName: 'BurakPC', OS: 'windows', TailscaleIPs: ['100.118.106.104'], UserID: 42, ShareeNode: false },
+      sharee: { HostName: 'Guest', OS: 'linux', TailscaleIPs: ['100.99.1.2'], UserID: 42, ShareeNode: true },
+      otherUser: { HostName: 'Other', OS: 'macos', TailscaleIPs: ['100.99.1.3'], UserID: 99, ShareeNode: false },
+      tagged: { HostName: 'TaggedSrv', OS: 'linux', TailscaleIPs: ['100.99.1.5'], UserID: 42, ShareeNode: false, Tags: ['tag:server'] },
+    },
+  };
+  assert.equal(uzak.verifyRemoteTailscalePeer('127.0.0.1', { selfIp: '100.121.10.92', status }).ok, false);
+  assert.equal(uzak.verifyRemoteTailscalePeer('::1', { selfIp: '100.121.10.92', status }).ok, false);
+  assert.equal(uzak.verifyRemoteTailscalePeer('192.168.1.5', { selfIp: '100.121.10.92', status }).ok, false);
+  assert.equal(uzak.verifyRemoteTailscalePeer('100.121.10.92', { selfIp: '100.121.10.92', status }).reason, 'self-ip-forbidden');
+  assert.equal(uzak.verifyRemoteTailscalePeer('::ffff:100.121.10.92', { selfIp: '100.121.10.92', status }).reason, 'self-ip-forbidden');
+  assert.equal(uzak.verifyRemoteTailscalePeer('100.99.1.2', { selfIp: '100.121.10.92', status }).reason, 'sharee-node-forbidden');
+  assert.equal(uzak.verifyRemoteTailscalePeer('100.99.1.3', { selfIp: '100.121.10.92', status }).reason, 'different-user-forbidden');
+  assert.equal(uzak.verifyRemoteTailscalePeer('100.99.1.5', { selfIp: '100.121.10.92', status }).reason, 'tagged-node-forbidden');
+  assert.equal(uzak.verifyRemoteTailscalePeer('100.99.1.4', { selfIp: '100.121.10.92', status }).reason, 'unknown-peer');
+
+  const okPhone = uzak.verifyRemoteTailscalePeer('100.106.239.57', { selfIp: '100.121.10.92', status });
+  assert.equal(okPhone.ok, true);
+  assert.equal(okPhone.hostName, 'Redmi');
+  const okMapped = uzak.verifyRemoteTailscalePeer('::ffff:100.118.106.104', { selfIp: '100.121.10.92', status });
+  assert.equal(okMapped.ok, true);
+  assert.equal(okMapped.hostName, 'BurakPC');
+});
+
+test('/open?t=: yerel/self deneme jetonu yakmaz (403); dogrulanmis uzak cihaz tek kullanimla oturum acar ve oturuma atlar', async (t) => {
+  const dir = mkTmp('tuval-open-peer-');
+  const AGENT = 'TEST-AGENT-OPEN-1';
+  let simulatedPeer = { ok: false, reason: 'self-ip-forbidden', ip: '100.101.102.103' };
+  const app = createApp({
+    dataDir: dir,
+    token: AGENT,
+    tailscale: { ip: '100.101.102.103', magicDns: 'open-test.tailnet.ts.net', bindIp: '127.0.0.1' },
+    verifyRemotePeer: () => simulatedPeer,
+  });
+  const port = await app.listen(0, '127.0.0.1');
+  const baseUrl = `http://127.0.0.1:${port}`;
+  t.after(async () => {
+    await app.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const pRes = await request('POST', '/api/plan', {
+    session_id: 'open-s1',
+    cwd: ROOT,
+    summary: 'Dogrudan acilis testi',
+    items: [{ id: 'card', kind: 'component', title: 'Kart', text: 'Kart gorunur.', files: ['index.html'] }],
+  }, { baseUrl, token: AGENT });
+  assert.equal(pRes.status, 200);
+  const openUrl = new URL(pRes.json.access.tailscaleOpenUrl);
+  const openToken = openUrl.searchParams.get('t');
+  const tsHost = `100.101.102.103:${port}`;
+
+  const rawReq = (method, reqPath, headers = {}, body = null) => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path: reqPath, headers }, (res) => {
+      let b = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { b += c; });
+      res.on('end', () => resolve({ status: res.statusCode, body: b, headers: res.headers }));
+    });
+    req.on('error', reject);
+    if (body) req.write(body);
+    req.end();
+  });
+
+  // 1) Ajan/sunucu kendisi dener -> 403, jeton yanmaz!
+  const selfRes = await rawReq('GET', `${openUrl.pathname}${openUrl.search}`, { host: tsHost });
+  assert.equal(selfRes.status, 403);
+
+  // 2) Dogrulanmis uzak cihaz ama CSRF alt-kaynak istegi (no-cors / image) veya on yukleme (Sec-Purpose) -> 403, jeton yanmaz!
+  simulatedPeer = { ok: true, ip: '100.106.239.57', hostName: 'Redmi', os: 'android' };
+  const csrfRes = await rawReq('GET', `${openUrl.pathname}${openUrl.search}`, {
+    host: tsHost, 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'no-cors', 'sec-fetch-dest': 'image',
+  });
+  assert.equal(csrfRes.status, 403);
+  const prefetchRes = await rawReq('GET', `${openUrl.pathname}${openUrl.search}`, {
+    host: tsHost, 'sec-fetch-site': 'none', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document', 'sec-purpose': 'prefetch',
+  });
+  assert.equal(prefetchRes.status, 403);
+
+  // 3) Dogrulanmis uzak cihazdan gercek ust-duzey gezinme (cross-site chat linki tiklamasi) -> 200!
+  const okRes = await rawReq('GET', `${openUrl.pathname}${openUrl.search}`, {
+    host: tsHost, 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document',
+  });
+  assert.equal(okRes.status, 200, okRes.body);
+  const html = okRes.body;
+  const uiKey = JSON.parse(html.match(/sessionStorage\.setItem\('tuval_ui',("[0-9a-f]{64}")\)/)[1]);
+  assert.match(html, /location\.replace\("\/\?session=open-s1"\)/);
+
+  // 4) Tek kullanim: ikinci kez ayni /open baglantisi -> 403!
+  const reuseRes = await rawReq('GET', `${openUrl.pathname}${openUrl.search}`, {
+    host: tsHost, 'sec-fetch-site': 'none', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document',
+  });
+  assert.equal(reuseRes.status, 403);
+
+  // 5) Acilan oturumla /api/state ve onay gercekten calisir!
+  const stRes = await rawReq('GET', '/api/state', { host: tsHost, 'x-tuval-ui': uiKey });
+  assert.equal(stRes.status, 200);
+  const appRes = await rawReq('POST', '/api/sessions/open-s1/approve', {
+    host: tsHost, origin: `http://${tsHost}`, 'content-type': 'application/json', 'x-tuval-ui': uiKey,
+  }, JSON.stringify({ expectedRevision: 1, actor: 'phone-test' }));
+  assert.equal(appRes.status, 200);
+
+  // 6) Jeton diske (model.json / events.jsonl) ASLA yazilmaz!
+  for (const fname of ['model.json', 'events.jsonl']) {
+    const fpath = path.join(dir, fname);
+    if (fs.existsSync(fpath)) {
+      assert.ok(!fs.readFileSync(fpath, 'utf8').includes(openToken), `open token ${fname} dosyasina sizmamali`);
+    }
+  }
 });
 
 test('Tum ajan kancalari (Claude, Codex, Antigravity) oturum baglaminda Tailscale adresini alir; yerel mod bozulmaz', async (t) => {
