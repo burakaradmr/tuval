@@ -1,0 +1,7 @@
+src/data/
+node_modules/
+*.log
+*.durum
+CLAUDE.local.md
+.hallmark/
+package-lock.json

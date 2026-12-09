@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "tuval": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["<TUVAL_KLASORU>/src/mcp.js"],
+      "env": {
+        "TUVAL_DATA": "<KULLANICI_KLASORU>/.tuval/data"
+      },
+      "timeout": 120000,
+      "instructions": false
+    }
+  }
+}

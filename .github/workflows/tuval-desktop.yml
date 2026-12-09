@@ -1,0 +1,51 @@
+name: Tuval desktop checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  core:
+    name: Node.js core and security tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Warm up the browser once (cold start outside timed tests)
+        # Taze CI VM'inde ilk Edge baslatmalari 10-25 sn surdu (olculdu, PR #17); 40 sn sinirli tarayici testleri
+        # bunu her seferinde odemesin. Dogrulama degismez; soguk baslatma davranisi kendi regresyon testinde
+        # (onizleme-surec.browser.test.js) sinanir.
+        env:
+          TUVAL_BROWSER_NO_SANDBOX: '1'
+        run: |
+          B="$(node -p "require('./src/onizleme').browserPath() || ''")"
+          echo "browser: $B"
+          if [ -n "$B" ]; then start=$(date +%s); timeout -k 10 120 "$B" --headless=new --no-sandbox --disable-gpu --no-first-run --dump-dom about:blank > /dev/null 2>&1 || true; echo "warm-up: $(( $(date +%s) - start )) s"; fi
+      - name: Run complete Node test suite
+        # GitHub ubuntu-latest (24.04) ayricaliksiz user namespace'i kisitlar; Chromium sandbox'i acilamaz.
+        # Tek kullanimlik CI VM'inde acikca kapatilir. Kullanici makinelerinde Tuval sandbox'i kendiliginden
+        # kapatmaz (yalniz Linux root ya da bu degisken).
+        env:
+          TUVAL_BROWSER_NO_SANDBOX: '1'
+        run: npm test
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --global @openai/codex
+      - name: Install twice in a disposable Codex home
+        shell: bash
+        run: |
+          export CODEX_HOME="$(node -p "require('fs').mkdtempSync(require('path').join(process.env.RUNNER_TEMP || require('os').tmpdir(),'tuval-ci-'))")"
+          npm run codex-kur
+          npm run codex-kur
+          codex plugin list --marketplace tuval-yerel
+      - run: node --test src/test/statik-codex.test.js src/test/mcp.test.js src/test/ui.browser.test.js src/test/windows-izin.test.js src/test/kafes-izolasyon.test.js

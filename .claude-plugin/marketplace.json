@@ -1,0 +1,14 @@
+{
+  "name": "tuval-yerel",
+  "owner": {
+    "name": "Burak Karademir"
+  },
+  "plugins": [
+    {
+      "name": "tuval",
+      "source": "./",
+      "description": "Kod oncesi karar katmani (yerel)"
+    }
+  ],
+  "description": "Tuval yerel eklenti pazari (gelistirme)"
+}

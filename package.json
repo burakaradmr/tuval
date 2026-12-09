@@ -1,0 +1,25 @@
+{
+  "name": "tuval",
+  "version": "0.1.0",
+  "description": "Local visual design studio and pre-code approval gate for AI coding agents",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/burakaradmr/tuval.git"
+  },
+  "bin": {
+    "tuval": "src/cli.js"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "demo": "node src/cli.js demo",
+    "test": "node --test --test-concurrency=2 src/test/*.test.js",
+    "install-hooks": "node src/install.js",
+    "install-agy": "node src/install-agy.js",
+    "etkinlestir": "node src/etkinlestir.js",
+    "codex-kur": "node src/codex-kur.js"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

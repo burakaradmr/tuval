@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "tuval": {
+      "command": "node",
+      "args": [
+        "<TUVAL_KLASORU>/src/mcp.js"
+      ],
+      "env": {
+        "TUVAL_DATA": "<KULLANICI_KLASORU>/.tuval/data"
+      }
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "tuval",
+  "version": "0.3.1",
+  "description": "Kod oncesi karar katmani: Claude planini Tuval'de cizilmis taslak olarak gosterir, kullanici onaylayana kadar dosya yazmaz.",
+  "author": {
+    "name": "Burak Karademir"
+  },
+  "license": "UNLICENSED"
+}

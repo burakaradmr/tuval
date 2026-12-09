@@ -1,0 +1,9 @@
+{
+  "name": "tuval-omp",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "omp": {
+    "extensions": ["./tuval.mjs"]
+  }
+}

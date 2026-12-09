@@ -1,0 +1,50 @@
+{
+  "tuval-gate": {
+    "enabled": true,
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node \"<TUVAL_KLASORU>/src/agy-hook.js\"",
+        "timeout": 25
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node \"<TUVAL_KLASORU>/src/agy-hook.js\"",
+        "timeout": 25
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"<TUVAL_KLASORU>/src/agy-hook.js\"",
+            "timeout": 300
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"<TUVAL_KLASORU>/src/agy-hook.js\"",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node \"<TUVAL_KLASORU>/src/agy-hook.js\"",
+        "timeout": 15
+      }
+    ]
+  }
+}
