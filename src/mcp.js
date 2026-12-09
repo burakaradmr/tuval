@@ -1,12 +1,22 @@
 'use strict';
 // Bagimliliksiz, satir sonlu JSON-RPC stdio MCP sunucusu. stdout yalniz protokol.
 const readline = require('node:readline');
-const { redact, request } = require('./common');
+const { redact, request, dataDir } = require('./common');
 const { submitPlan, waitForApproval, lockedLayerNotice } = require('./plan-core');
+const proje = require('./proje');
 
 // Eklenti olarak calisirken Claude Code proje kokunu CLAUDE_PROJECT_DIR ile verir (belge); yoksa surecin klasoru.
 // TUVAL_URL ve TUVAL_DATA ile kimlik dogrulamayi common.js yonetir.
 const cwd = process.env.CLAUDE_PROJECT_DIR || process.cwd();
+function projectAuthHeaders() {
+  try {
+    const pid = proje.projectIdForCwd(cwd);
+    const key = proje.readProjectKey(dataDir(), pid);
+    return key ? { 'x-tuval-project-key': key } : {};
+  } catch {
+    return {};
+  }
+}
 const configuredWait = Number(process.env.TUVAL_MCP_WAIT_MS);
 const WAIT_MS = Number.isFinite(configuredWait) && configuredWait > 0
   ? Math.min(Math.floor(configuredWait), 95000) : 95000; // gonderim(15)+bekleme+pay < .mcp.json timeout(115 sn)
@@ -146,7 +156,7 @@ async function callTool(params, signal) {
     try {
       r = await request('GET', `/api/sessions/${encodeURIComponent(args.session_id)}/handoff`, undefined, {
         timeoutMs: 10000,
-        headers: { 'x-tuval-cwd': cwd },
+        headers: projectAuthHeaders(),
       });
     } catch (e) {
       return toolResult({ status: 'error', text: 'Proje baglami alinamadi: ' + (e && e.message) }, args.session_id);
@@ -188,7 +198,7 @@ async function callTool(params, signal) {
     try {
       r = await request('GET', `/api/sessions/${encodeURIComponent(args.session_id)}/attachments/${encodeURIComponent(args.attachment_id)}`, undefined, {
         timeoutMs: 10000,
-        headers: { 'x-tuval-cwd': cwd },
+        headers: projectAuthHeaders(),
       });
     } catch (e) {
       return toolResult({ status: 'error', text: 'Ek okunamadi: ' + (e && e.message) }, args.session_id);

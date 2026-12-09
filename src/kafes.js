@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const common = require('./common');
+const projeMod = require('./proje');
 
 const KAFES_PY = path.join(__dirname, 'kafes.py');
 const SYS_RO = ['/usr', '/bin', '/sbin', '/lib', '/lib32', '/lib64', '/libx32', '/etc', '/opt', '/snap', '/sys',
@@ -62,6 +63,9 @@ function kafesPlan({ project, home = os.homedir(), dataDir = common.dataDir(), c
   const rw = [proje, ...SYS_RW, ...HOME_RW.map(h), taslak, ...extraRw.map(gercek)];
   const ro = [...SYS_RO, ...HOME_RO.map(h), kod, ...extraRo.map(gercek)];
   const rf = [path.join(veri, 'token')];
+  const prjId = projeMod.projectIdForCwd(proje);
+  const prjKeyFile = projeMod.projectKeyPath(veri, prjId);
+  if (fs.existsSync(prjKeyFile)) rf.push(prjKeyFile);
   const yasakKok = [veri, path.dirname(veri), tuvalKok, gercek(home), '/'];
   for (const r0 of [...rw, ...ro]) {
     const r = gercek(r0);
@@ -205,6 +209,8 @@ function runKafes(argv, { env = process.env, stdio = 'inherit' } = {}) {
     return 2;
   }
   fs.mkdirSync(path.join(veri, 'tasarim-taslak'), { recursive: true, mode: 0o700 });
+  try { projeMod.ensureProjectKey(veri, projeMod.projectIdForCwd(plan.proje)); } catch { /* proje anahtari istege bagli */ }
+  try { plan = kafesPlan({ project, extraRw, extraRo }); } catch (e) { console.error(e.message); return 2; }
   for (const d of CLAUDE_RW) if (!d.endsWith('.jsonl') && fs.existsSync(path.join(os.homedir(), '.claude'))) { try { fs.mkdirSync(path.join(os.homedir(), d), { recursive: true }); } catch { /* yok */ } }
   // Kapi kafeste HER ZAMAN etkin: .tuval isaretinin silinmesi kapiyi kapatmaz (kancalar bu ortami okur;
   // calisan ajan surecinin ortamini ajan degistiremez).

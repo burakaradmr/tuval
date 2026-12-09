@@ -585,12 +585,19 @@ async function handlePrompt(p) {
     warning = 'TUVAL: Hook girdisinde gecerli session_id yok; oturum kaydedilemedi.';
   } else {
     try {
+      const sessCwd = p.cwd || process.cwd();
+      const sessHeaders = {};
+      try {
+        const pm = require('./proje');
+        const pk = pm.readProjectKey(dataDir(), pm.projectIdForCwd(sessCwd));
+        if (pk) sessHeaders['x-tuval-project-key'] = pk;
+      } catch { /* istege bagli */ }
       const r = await request('POST', '/api/session', {
         session_id: sid,
         agent: AJAN,
-        cwd: p.cwd || process.cwd(),
+        cwd: sessCwd,
         prompt: clip(String(p.prompt || ''), 2000),
-      }, { timeoutMs: 20000 });
+      }, { timeoutMs: 20000, headers: sessHeaders });
       ok = !!(r && r.status === 200 && r.json && r.json.ok);
       if (ok && r.json.access && typeof r.json.access === 'object') access = r.json.access;
       if (ok && r.json.project && typeof r.json.project === 'object') projectCtx = r.json.project;

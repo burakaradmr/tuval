@@ -130,6 +130,11 @@ function createApp(o = {}) {
   model.decisions = Object.assign(Object.create(null), model.decisions);
   model.projects = Object.assign(Object.create(null), model.projects);
   const migratedProjects = proje.migrateProjects(model);
+  for (const prj of Object.values(model.projects)) {
+    if (prj && proje.PRJ_ID_RE.test(prj.id)) {
+      try { proje.ensureProjectKey(dir, prj.id); } catch { /* yok */ }
+    }
+  }
   // seq yalniz save() ile diske gider; kapanmadan once kaydedilmemis olaylar varsa tekrar etmesin.
   model.seq = Math.max(model.seq || 0, ...events.map((e) => e.seq || 0));
   // Karar kimligi sayaci proje genelinde tekildir (oturum kimliginin ilk 8 karakteri cakisabilir).
@@ -206,6 +211,7 @@ function createApp(o = {}) {
   function ensureSession(sid, cwd) {
     if (!model.sessions[sid]) {
       const prj = proje.ensureProject(model, cwd);
+      try { proje.ensureProjectKey(dir, prj.id); } catch { /* yok */ }
       model.sessions[sid] = {
         id: sid, projectId: prj.id, agent: 'claude-code', cwd: cwd ? clip(redact(cwd), 300) : null,
         // Oturum koku: ilk gorulen klasor (UserPromptSubmit). Dosya kapsami buna gore hesaplanir;
@@ -825,14 +831,17 @@ function createApp(o = {}) {
   }
 
   const api = {
-    'POST /api/session': (b) => {
+    'POST /api/session': (b, req) => {
       if (!ID_RE.test(b.session_id || '')) return [400, { error: 'session_id gecersiz' }];
       const s = ensureSession(b.session_id, b.cwd);
       ajanEtiketle(s, b.agent);
       s.consecWaitTimeouts = 0; // kullanicinin yeni mesaji
       addEvent(s.id, 'prompt_submit', { prompt: clip(redact(b.prompt || ''), 200) });
       save();
-      return [200, { ok: true, phase: phase(s), access: accessInfo(), project: projectContextForAgent(s) }];
+      const expectedKey = proje.readProjectKey(dir, s.projectId);
+      const givenKey = req && req.headers ? String(req.headers['x-tuval-project-key'] || '').trim() : '';
+      const canSeeProject = Boolean((req && req.tuvalUi) || (expectedKey && matches(givenKey, expectedKey)));
+      return [200, { ok: true, phase: phase(s), access: accessInfo(), project: canSeeProject ? projectContextForAgent(s) : null }];
     },
     'POST /api/plan': (b) => {
       if (!ID_RE.test(b.session_id || '')) return [400, { error: 'session_id gecersiz' }];
@@ -1577,6 +1586,7 @@ function createApp(o = {}) {
         name: typeof body.name === 'string' ? body.name : '',
         purpose: typeof body.purpose === 'string' ? body.purpose : '',
       });
+      try { proje.ensureProjectKey(dir, prj.id); } catch { /* yok */ }
       prj.archived = false;
       prj.updatedAt = new Date().toISOString();
       let markerCreated = false;
@@ -1627,6 +1637,7 @@ function createApp(o = {}) {
         }
       }
       proje.deleteProjectAttachments(dir, pid);
+      proje.deleteProjectKey(dir, pid);
       delete model.projects[pid];
       addEvent('_project', 'project_deleted', { project_id: pid });
       save();
@@ -1662,12 +1673,15 @@ function createApp(o = {}) {
     }
     if (m === 'GET' && (mt = p.match(/^\/api\/sessions\/([^/]+)\/handoff$/))) {
       // Yeni ajanin ayni projedeki onceki tasarim, kararlar, kilitli katmanlar ve gereksinimleri devralmasi (salt-okunur).
-      // Onay yetkisi ASLA devredilmez. Cagiricinin x-tuval-cwd degeri oturumun projesine eslesmelidir.
+      // Yetkilendirme istemcinin degistirebilecegi x-tuval-cwd ile DEGIL, kriptografik proje anahtari (x-tuval-project-key) ile yapilir.
       const s = model.sessions[mt[1]];
       if (!s || !s.projectId) return [404, { error: 'oturum yok' }];
-      const callerCwd = String(req.headers['x-tuval-cwd'] || url.searchParams.get('cwd') || '').trim();
-      if (!req.tuvalUi && (!callerCwd || proje.projectIdForCwd(callerCwd) !== s.projectId)) {
-        return [403, { error: 'proje_uyusmazligi', message: 'Baska bir projenin oturum/baglam bilgisine erisilemez.' }];
+      if (!req.tuvalUi) {
+        const expectedKey = proje.readProjectKey(dir, s.projectId);
+        const givenKey = String(req.headers['x-tuval-project-key'] || '').trim();
+        if (!expectedKey || !matches(givenKey, expectedKey)) {
+          return [403, { error: 'proje_anahtari_gecersiz', message: 'Bu oturumun projesine ait gecerli proje anahtari (x-tuval-project-key) gerekli.' }];
+        }
       }
       const prj = proje.PRJ_ID_RE.test(s.projectId) ? model.projects[s.projectId] : null;
       if (!prj) return [404, { error: 'proje yok' }];
@@ -1701,13 +1715,15 @@ function createApp(o = {}) {
       }];
     }
     if (m === 'GET' && (mt = p.match(/^\/api\/sessions\/([^/]+)\/attachments\/([^/]+)$/))) {
-      // Ajan yalniz KENDI oturumunun ait oldugu projenin eklerini salt-okunur okuyabilir (projeler arasi izolasyon).
-      // Cagiricinin x-tuval-cwd degeri oturumun projectId degeriyle birebir eslesmelidir (baska projenin session_id'si reddedilir).
+      // Ajan yalniz KENDI projesinin kriptografik anahtariyla (x-tuval-project-key) o projenin eklerini salt-okunur okuyabilir.
       const s = model.sessions[mt[1]];
       if (!s || !s.projectId) return [404, { error: 'oturum yok' }];
-      const callerCwd = String(req.headers['x-tuval-cwd'] || url.searchParams.get('cwd') || '').trim();
-      if (!req.tuvalUi && (!callerCwd || proje.projectIdForCwd(callerCwd) !== s.projectId)) {
-        return [403, { error: 'proje_uyusmazligi', message: 'Baska bir projenin oturum kimligi ile ek okunamaz.' }];
+      if (!req.tuvalUi) {
+        const expectedKey = proje.readProjectKey(dir, s.projectId);
+        const givenKey = String(req.headers['x-tuval-project-key'] || '').trim();
+        if (!expectedKey || !matches(givenKey, expectedKey)) {
+          return [403, { error: 'proje_anahtari_gecersiz', message: 'Baska bir projenin oturum kimligi ile ek okunamaz; gecerli proje anahtari gerekli.' }];
+        }
       }
       const prj = proje.PRJ_ID_RE.test(s.projectId) ? model.projects[s.projectId] : null;
       if (!prj) return [404, { error: 'proje yok' }];

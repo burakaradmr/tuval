@@ -160,8 +160,16 @@ test('F1 + F8 + Ekler: proje sihirbazi, gereksinim, gorsel/PDF eki, yeniden basl
   port = await app.listen(0, '127.0.0.1');
   baseUrl = `http://127.0.0.1:${port}`;
 
-  // Yeniden baslatma sonrasi ikinci ajan (codex) ayni proje klasorunde oturum aciyor
-  const s2 = await request('POST', '/api/session', { session_id: 's-codex-2', agent: 'codex', cwd: waDir, prompt: 'devam et' }, { baseUrl, token: AGENT });
+  // Yeniden baslatma sonrasi ikinci ajan (codex) proje anahtari olmadan sahte cwd ile proje baglami ALAMAZ (project: null)
+  const s2NoKey = await request('POST', '/api/session', { session_id: 's-codex-nokey', agent: 'codex', cwd: waDir, prompt: 'sizma' }, { baseUrl, token: AGENT });
+  assert.equal(s2NoKey.status, 200);
+  assert.equal(s2NoKey.json.project, null, 'gecerli x-tuval-project-key olmadan proje baglami donmemeli');
+
+  // Gecerli proje anahtariyla ikinci ajan (codex) ayni proje klasorunde oturum aciyor
+  const waKey = proje.readProjectKey(dataDir, waId);
+  const s2 = await request('POST', '/api/session', { session_id: 's-codex-2', agent: 'codex', cwd: waDir, prompt: 'devam et' }, {
+    baseUrl, token: AGENT, headers: { 'x-tuval-project-key': waKey },
+  });
   assert.equal(s2.status, 200);
   assert.equal(s2.json.project.id, waId);
   assert.equal(s2.json.project.name, 'WhatsApp Workspace');
@@ -265,18 +273,40 @@ test('MCP tuval_ek_oku: ajan kendi projesindeki PNG gorselini ve MD belgesini ok
   assert.equal(rEmptyPdf.structuredContent.extracted, false);
   assert.match(rEmptyPdf.content[0].text, /metin cikarilamadi/);
 
-  // 4) Guvenlik: baska projenin session_id'sini kullanarak ek okuma (MCP cwd=crmDir ama session_id=s-wa -> 403 proje_uyusmazligi)
+  // 4) Guvenlik: baska projenin session_id'sini kullanarak ek okuma (MCP cwd=crmDir ama session_id=s-wa -> 403 proje_anahtari_gecersiz)
   const rCross = (await rpc('tools/call', { name: 'tuval_ek_oku', arguments: { session_id: 's-wa', attachment_id: pngAtt.id } })).result;
   assert.equal(rCross.isError, true);
   assert.match(rCross.content[0].text, /HTTP 403/);
 
-  // Dogrudan API: x-tuval-cwd olmadan veya yanlis proje cwd'si ile baska projenin session_id'si -> 403 proje_uyusmazligi
-  const rawNoCwd = await request('GET', `/api/sessions/s-crm/attachments/${pngAtt.id}`, undefined, { baseUrl, token: AGENT });
-  assert.equal(rawNoCwd.status, 403);
-  const rawWrongCwd = await request('GET', `/api/sessions/s-crm/attachments/${pngAtt.id}`, undefined, {
-    baseUrl, token: AGENT, headers: { 'x-tuval-cwd': waDir },
+  // Dogrudan API: x-tuval-cwd sahtecilikle crmDir verilse bile x-tuval-project-key olmadan veya baska projenin anahtariyla -> 403!
+  const rawNoKey = await request('GET', `/api/sessions/s-crm/attachments/${pngAtt.id}`, undefined, {
+    baseUrl, token: AGENT, headers: { 'x-tuval-cwd': crmDir },
   });
-  assert.equal(rawWrongCwd.status, 403);
+  assert.equal(rawNoKey.status, 403);
+  const waPrjId = proje.projectIdForCwd(waDir);
+  const waKey = proje.readProjectKey(dataDir, waPrjId);
+  assert.match(waKey, /^[0-9a-f]{64}$/);
+  const rawWrongKey = await request('GET', `/api/sessions/s-crm/attachments/${pngAtt.id}`, undefined, {
+    baseUrl, token: AGENT, headers: { 'x-tuval-cwd': crmDir, 'x-tuval-project-key': waKey },
+  });
+  assert.equal(rawWrongKey.status, 403);
+  const crmKey = proje.readProjectKey(dataDir, crmPrj.id);
+  const rawValidKey = await request('GET', `/api/sessions/s-crm/attachments/${pngAtt.id}`, undefined, {
+    baseUrl, token: AGENT, headers: { 'x-tuval-project-key': crmKey },
+  });
+  assert.equal(rawValidKey.status, 200);
+
+  // Kafes Landlock plani: waDir kafesi yalniz waDir'in proje anahtar dosyasini icerir, crmDir anahtarini ICERMEZ!
+  const kafes = require('../kafes');
+  const kBase = fs.mkdtempSync(path.join(os.homedir(), '.tuval-f1-kafes-'));
+  const kVeri = path.join(kBase, 'data');
+  fs.mkdirSync(kVeri, { recursive: true });
+  t.after(() => fs.rmSync(kBase, { recursive: true, force: true }));
+  proje.ensureProjectKey(kVeri, waPrjId);
+  proje.ensureProjectKey(kVeri, crmPrj.id);
+  const kPlan = kafes.kafesPlan({ project: waDir, dataDir: kVeri, home: path.join(kBase, 'home') });
+  assert.ok(kPlan.rf.includes(proje.projectKeyPath(kVeri, waPrjId)), 'kafes kendi projesinin anahtarini okuyabilmeli');
+  assert.ok(!kPlan.rf.includes(proje.projectKeyPath(kVeri, crmPrj.id)), 'kafes baska projenin anahtarini ASLA okuyamamali');
 
   // 5) Gercek ajan devri (tuval_proje_baglami): onceki oturumun kararlarini, ekranlarini ve gereksinimlerini tam devralir
   await request('POST', `/api/projects/${crmPrj.id}/requirements`, {

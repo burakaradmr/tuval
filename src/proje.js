@@ -148,6 +148,67 @@ function attachmentDir(dataDir, projectId) {
   return path.join(path.resolve(dataDir), 'ekler', projectId);
 }
 
+// Proje bazli salt-okunur yetki anahtari: <dataDir>/proje-anahtar/<projectId> (0600, git deposu disi).
+// `tuval kafes` yalniz aktif projenin anahtar dosyasina Landlock salt-okunur izni verir; baska projenin
+// anahtari cekirdek duzeyinde okunamaz. Istemcinin degistirebilecegi x-tuval-cwd basligina guvenilmez.
+function projectKeyPath(dataDir, projectId) {
+  if (!PRJ_ID_RE.test(projectId || '')) throw new Error('Gecersiz proje kimligi');
+  return path.join(path.resolve(dataDir), 'proje-anahtar', projectId);
+}
+
+function readProjectKey(dataDir, projectId) {
+  if (!PRJ_ID_RE.test(projectId || '')) return null;
+  const p = projectKeyPath(dataDir, projectId);
+  let fd;
+  try {
+    fd = fs.openSync(p, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
+  } catch {
+    return null;
+  }
+  try {
+    const st = fs.fstatSync(fd);
+    const uid = typeof process.getuid === 'function' ? process.getuid() : -1;
+    if (!st.isFile() || (uid >= 0 && st.uid !== uid) || (process.platform !== 'win32' && (st.mode & 0o077))) {
+      return null;
+    }
+    const v = fs.readFileSync(fd, 'utf8').trim();
+    return /^[0-9a-f]{64}$/.test(v) ? v : null;
+  } catch {
+    return null;
+  } finally {
+    try { fs.closeSync(fd); } catch { /* yok */ }
+  }
+}
+
+function ensureProjectKey(dataDir, projectId) {
+  const existing = readProjectKey(dataDir, projectId);
+  if (existing) return existing;
+  const p = projectKeyPath(dataDir, projectId);
+  const keyDir = path.dirname(p);
+  fs.mkdirSync(keyDir, { recursive: true, mode: 0o700 });
+  const dst = fs.lstatSync(keyDir);
+  const uid = typeof process.getuid === 'function' ? process.getuid() : -1;
+  if (!dst.isDirectory() || dst.isSymbolicLink() || (uid >= 0 && dst.uid !== uid)) {
+    throw new Error('proje-anahtar klasoru guvenli degil: ' + keyDir);
+  }
+  if (process.platform !== 'win32') { try { fs.chmodSync(keyDir, 0o700); } catch { /* yok */ } }
+  const tmp = p + '.' + crypto.randomBytes(6).toString('hex');
+  fs.writeFileSync(tmp, crypto.randomBytes(32).toString('hex') + '\n', { flag: 'wx', mode: 0o600 });
+  try {
+    fs.linkSync(tmp, p);
+  } catch (e) {
+    if (e.code !== 'EEXIST') throw e;
+  } finally {
+    try { fs.unlinkSync(tmp); } catch { /* yok */ }
+  }
+  return readProjectKey(dataDir, projectId);
+}
+
+function deleteProjectKey(dataDir, projectId) {
+  if (!PRJ_ID_RE.test(projectId || '')) return;
+  try { fs.unlinkSync(projectKeyPath(dataDir, projectId)); } catch { /* yok */ }
+}
+
 function saveAttachment(dataDir, project, input) {
   if (!project || !PRJ_ID_RE.test(project.id)) return { error: 'Gecersiz proje' };
   if (!Array.isArray(project.attachments)) project.attachments = [];
@@ -237,13 +298,15 @@ function extractPdfTextFallback(buf) {
 
 function extractPdfText(filePath, buf, opts = {}) {
   const exec = opts.execFileSync || execFileSync;
-  if (typeof filePath === 'string' && filePath) {
+  if (Buffer.isBuffer(buf) && buf.length > 0) {
     try {
-      const txt = String(exec('pdftotext', ['-enc', 'UTF-8', '-q', filePath, '-'], {
+      // Stdin uzerinden (- -) okuyarak dosya yolu TOCTOU yarisini ortadan kaldir.
+      const txt = String(exec('pdftotext', ['-enc', 'UTF-8', '-q', '-', '-'], {
+        input: buf,
         encoding: 'utf8',
         timeout: 5000,
         maxBuffer: 256 * 1024,
-        stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: ['pipe', 'pipe', 'pipe'],
       }) || '').trim();
       if (txt) {
         const clipped = txt.length > MAX_PDF_TEXT_CHARS;
@@ -327,6 +390,10 @@ module.exports = {
   extractPdfText,
   deleteAttachment,
   deleteProjectAttachments,
+  projectKeyPath,
+  readProjectKey,
+  ensureProjectKey,
+  deleteProjectKey,
   addRequirement,
   deleteRequirement,
 };
