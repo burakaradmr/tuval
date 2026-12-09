@@ -76,11 +76,15 @@ function ensureProject(model, cwd, opts = {}) {
       updatedAt: now,
       requirements: [],
       attachments: [],
+      canvasLayout: { viewport: { x: 0, y: 0, scale: 1 }, frames: {} },
     };
   } else {
     const prj = model.projects[pid];
     if (!Array.isArray(prj.requirements)) prj.requirements = [];
     if (!Array.isArray(prj.attachments)) prj.attachments = [];
+    if (!prj.canvasLayout || typeof prj.canvasLayout !== 'object') {
+      prj.canvasLayout = { viewport: { x: 0, y: 0, scale: 1 }, frames: {} };
+    }
     if (opts.name && String(opts.name).trim()) prj.name = clip(String(opts.name).trim(), 100);
     if (typeof opts.purpose === 'string') prj.purpose = clip(opts.purpose.trim(), 600);
     if (canon && !prj.cwdRaw) {
@@ -374,6 +378,51 @@ function deleteRequirement(project, reqId) {
   return true;
 }
 
+function sanitizeCanvasLayout(input, existing) {
+  const base = existing && typeof existing === 'object'
+    ? { viewport: { ...(existing.viewport || { x: 0, y: 0, scale: 1 }) }, frames: { ...(existing.frames || {}) } }
+    : { viewport: { x: 0, y: 0, scale: 1 }, frames: {} };
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return { error: 'layout nesne olmali' };
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+  if (input.viewport !== undefined) {
+    if (!input.viewport || typeof input.viewport !== 'object' || Array.isArray(input.viewport)) return { error: 'viewport nesne olmali' };
+    const { x, y, scale } = input.viewport;
+    if (x !== undefined) {
+      if (!Number.isFinite(x)) return { error: 'viewport.x sayi olmali' };
+      base.viewport.x = Math.round(clamp(x, -20000, 20000));
+    }
+    if (y !== undefined) {
+      if (!Number.isFinite(y)) return { error: 'viewport.y sayi olmali' };
+      base.viewport.y = Math.round(clamp(y, -20000, 20000));
+    }
+    if (scale !== undefined) {
+      if (!Number.isFinite(scale)) return { error: 'viewport.scale sayi olmali' };
+      base.viewport.scale = Math.round(clamp(scale, 0.2, 2.5) * 1000) / 1000;
+    }
+  }
+  if (input.frames !== undefined) {
+    if (!input.frames || typeof input.frames !== 'object' || Array.isArray(input.frames)) return { error: 'frames nesne olmali' };
+    const nextFrames = input.replaceFrames === true ? {} : { ...base.frames };
+    const entries = Object.entries(input.frames);
+    if (entries.length > 64) return { error: 'en cok 64 ekran cercevesi saklanabilir' };
+    for (const [key, val] of entries) {
+      if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(key)) return { error: 'gecersiz cerceve kimligi: ' + key };
+      if (val === null) { delete nextFrames[key]; continue; }
+      if (!val || typeof val !== 'object' || Array.isArray(val)) return { error: 'cerceve nesne olmali: ' + key };
+      if (!Number.isFinite(val.x) || !Number.isFinite(val.y)) return { error: 'cerceve x/y sayi olmali: ' + key };
+      const frame = { x: Math.round(clamp(val.x, -20000, 20000)), y: Math.round(clamp(val.y, -20000, 20000)) };
+      if (typeof val.group === 'string' && val.group.trim()) frame.group = clip(val.group.trim(), 40);
+      nextFrames[key] = frame;
+    }
+    const keys = Object.keys(nextFrames);
+    if (keys.length > 64) {
+      for (const oldKey of keys.slice(0, keys.length - 64)) delete nextFrames[oldKey];
+    }
+    base.frames = nextFrames;
+  }
+  return { ok: true, canvasLayout: base };
+}
+
 module.exports = {
   PRJ_ID_RE,
   ATT_ID_RE,
@@ -396,4 +445,5 @@ module.exports = {
   deleteProjectKey,
   addRequirement,
   deleteRequirement,
+  sanitizeCanvasLayout,
 };

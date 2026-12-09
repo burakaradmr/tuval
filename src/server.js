@@ -243,6 +243,7 @@ function createApp(o = {}) {
       updatedAt: prj.updatedAt || prj.createdAt,
       requirements: Array.isArray(prj.requirements) ? prj.requirements : [],
       attachments: Array.isArray(prj.attachments) ? prj.attachments : [],
+      canvasLayout: prj.canvasLayout && typeof prj.canvasLayout === 'object' ? prj.canvasLayout : { viewport: { x: 0, y: 0, scale: 1 }, frames: {} },
       sessionCount: sess.length,
       awaitingCount,
       latestSessionId: latest ? latest.id : null,
@@ -1602,6 +1603,17 @@ function createApp(o = {}) {
       addEvent('_project', 'project_upserted', { project_id: prj.id, name: clip(prj.name, 80), marker_created: markerCreated });
       save();
       return [200, { ok: true, project: projectView(prj), markerCreated }];
+    }
+    if (m === 'PATCH' && (mt = p.match(/^\/api\/projects\/([^/]+)\/layout$/))) {
+      if (!req.tuvalUi) return UI_ONLY;
+      const prj = proje.PRJ_ID_RE.test(mt[1]) ? model.projects[mt[1]] : null;
+      if (!prj) return [404, { error: 'proje yok' }];
+      const resLay = proje.sanitizeCanvasLayout(body, prj.canvasLayout);
+      if (resLay.error) return [400, { error: resLay.error }];
+      prj.canvasLayout = resLay.canvasLayout;
+      prj.updatedAt = new Date().toISOString();
+      save();
+      return [200, { ok: true, canvasLayout: prj.canvasLayout }];
     }
     if (m === 'PATCH' && (mt = p.match(/^\/api\/projects\/([^/]+)$/))) {
       if (!req.tuvalUi) return UI_ONLY;

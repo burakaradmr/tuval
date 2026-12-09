@@ -54,9 +54,12 @@ const TOOLS = [
       items: { type: 'array', minItems: 1, maxItems: 50, items: itemSchema },
       prototype: { type: 'object', additionalProperties: true, required: ['pages'], description: 'Gorunen urun icin: kod yazmadan once gercege yakin tasarim (sayfa basina HTML + ortak CSS). Betik ve dis kaynak calismaz. Plan ogelerini data-tuval="<item id>" ile isaretle.', properties: {
         css: { type: 'string', description: 'Tum sayfalarin ortak CSS\'i (renk, tipografi, yerlesim, responsive @media).' },
-        pages: { type: 'array', minItems: 1, maxItems: 12, items: { type: 'object', additionalProperties: true, required: ['id', 'title', 'html'], properties: {
+        pages: { type: 'array', minItems: 1, maxItems: 24, items: { type: 'object', additionalProperties: true, required: ['id', 'title', 'html'], properties: {
           id: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,39}$' }, title: { type: 'string' },
-          path: { type: 'string', description: 'Sayfanin gercek uygulamadaki yolu (or. /hakkimda.html); onaydan sonra sadakat karsilastirmasi icin.' }, html: { type: 'string', description: '<body> icerigi (ya da tam belge). Gercek metin, renk ve gorseller (satir ici SVG/CSS/data:).' },
+          path: { type: 'string', description: 'Sayfanin gercek uygulamadaki yolu (or. /hakkimda.html); onaydan sonra sadakat karsilastirmasi icin.' },
+          group: { type: 'string', description: 'Opsiyonel ekran grubu (or. Ana Akis, Ayarlar).' },
+          device: { type: 'string', enum: ['desktop', 'mobile', 'both'], description: 'Opsiyonel cihaz varyanti bildirimi (desktop, mobile veya both).' },
+          html: { type: 'string', description: '<body> icerigi (ya da tam belge). Gercek metin, renk ve gorseller (satir ici SVG/CSS/data:).' },
         } } },
       } },
     } },

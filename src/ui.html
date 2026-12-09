@@ -638,22 +638,44 @@ body.is-studio .design-chrome span{margin-left:4px;font-size:10px;background:tra
 .variant-strip{color:var(--muted);font-size:12px}
 .variant-chip{font-size:11.5px;padding:3px 9px;border-radius:var(--radius-element);background:var(--panel)}
 .variant-chip[aria-pressed="true"]{color:var(--blue);background:var(--blue-soft);border-color:var(--blue)}
-#artboard-view{min-width:0}
-#artboard-summary{margin:0 0 12px;padding:8px 12px;border-inline-start:3px solid var(--blue);border-radius:4px;background:var(--blue-soft);color:var(--ink);font-size:13px;font-weight:600;overflow-wrap:anywhere}
-#artboard-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));align-items:start;gap:14px;padding-bottom:8px}
+#artboard-view{min-width:0;display:flex;flex-direction:column;gap:8px;flex:1;min-height:0}
+#artboard-view[hidden]{display:none}
+.ic-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#artboard-summary{margin:0;padding:7px 12px;border-inline-start:3px solid var(--blue);border-radius:4px;background:var(--blue-soft);color:var(--ink);font-size:12.5px;font-weight:600;overflow-wrap:anywhere;flex:1 1 260px}
+.ic-note{font-size:11.5px;color:var(--muted)}
+.ic-viewport{position:relative;flex:1 1 auto;min-height:480px;height:calc(100svh - 245px);overflow:hidden;border:1px solid var(--line);border-radius:var(--radius-container);background-color:var(--canvas);background-image:radial-gradient(var(--dot) 1px,transparent 1px);background-size:20px 20px;touch-action:none;user-select:none;cursor:grab}
+.ic-viewport.is-panning{cursor:grabbing}
+.ic-viewport.is-select-mode{cursor:default}
+#artboard-grid{position:absolute;top:0;left:0;width:0;height:0;transform-origin:0 0;will-change:transform}
 .artboard-card,#design-styles-panel{min-width:0;border:1px solid var(--line);border-radius:var(--radius-container);background:var(--panel);box-shadow:var(--shadow)}
-.artboard-card{padding:14px;display:grid;gap:10px;overflow-wrap:anywhere}
+.artboard-card{position:absolute;width:340px;padding:12px;display:grid;gap:8px;overflow-wrap:anywhere;user-select:auto;transition:box-shadow .12s ease,border-color .12s ease}
+.artboard-card.is-dual{width:520px}
 .artboard-card.is-shared-hit{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue),var(--shadow)}
-.artboard-card h3{margin:0;font-size:15px}
-.artboard-path{font-size:12px;color:var(--muted)}
-.artboard-badges span{font-size:11px;padding:3px 8px;border-radius:999px;background:var(--soft)}
+.artboard-card.is-selected-frame{border-color:var(--blue);box-shadow:0 0 0 2px var(--blue),0 10px 28px rgba(15,23,42,.12)}
+.artboard-card.is-dragging{z-index:20;box-shadow:0 16px 36px rgba(15,23,42,.2);opacity:.96}
+.artboard-card header.ab-drag-handle{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;cursor:grab;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.artboard-card.is-dragging header.ab-drag-handle{cursor:grabbing}
+.artboard-card h3{margin:0;font-size:14px;font-weight:650}
+.ab-group-tag{font-size:10.5px;padding:2px 7px;border-radius:999px;background:var(--soft);color:var(--muted);font-weight:550;white-space:nowrap}
+.artboard-path{font-size:11.5px;color:var(--muted);display:block}
+.artboard-badges span{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--soft)}
 .artboard-badges .ab-note{background:var(--amber-soft);color:var(--amber)}
-.ab-preview{overflow:auto;max-height:300px;border:1px solid var(--line);border-radius:6px;background:var(--soft)}
+.artboard-badges .ab-warn{background:var(--amber-soft);color:var(--amber)}
+.ab-preview{overflow:auto;max-height:290px;border:1px solid var(--line);border-radius:6px;background:var(--soft)}
+.ab-preview-dual{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px}
+.ab-preview-dual .ab-preview{max-height:260px}
 .ab-stage{position:relative;isolation:isolate}
 .ab-stage img{width:100%;height:auto;display:block}
 .ab-box{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--blue) 55%,transparent)}
 .artboard-actions{justify-content:flex-end}
 .artboard-actions button{font-size:12px}
+.ic-toolbar{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center;max-width:calc(100% - 20px);padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:color-mix(in srgb,var(--panel) 94%,transparent);box-shadow:0 8px 24px rgba(15,23,42,.14);backdrop-filter:blur(8px)}
+.ic-toolbar .ic-sep{width:1px;height:18px;background:var(--line)}
+.ic-toolbar button{height:28px;padding:0 9px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--ink);font:inherit;font-size:12px;font-weight:550;cursor:pointer;white-space:nowrap}
+.ic-toolbar button:hover{background:var(--soft)}
+.ic-toolbar button[aria-pressed="true"]{background:var(--ink);color:var(--panel)}
+.ic-toolbar .ic-zoom-val{font-size:11.5px;font-variant-numeric:tabular-nums;min-width:38px;text-align:center;color:var(--muted)}
+@media(max-width:680px){.ic-viewport{min-height:380px;height:60svh}.ic-toolbar{bottom:8px;padding:4px 6px;gap:4px}.ic-toolbar button{height:26px;padding:0 7px;font-size:11px}.ic-note{display:none}}
 #design-styles-panel{padding:12px;display:grid;gap:10px;max-height:30vh;overflow:auto;flex:none}
 .style-list h3{font-size:12px;flex-basis:100%;margin:0;color:var(--muted)}
 .style-token{display:inline-flex;align-items:center;max-width:100%;flex-wrap:wrap;overflow-wrap:anywhere;gap:6px;padding:5px 9px;background:var(--bg);font-size:12px}
@@ -928,8 +950,29 @@ body.is-empty .canvas-head,body.is-empty .canvas-caption,body.is-empty .timeline
     </div>
     <div class="design-error" id="design-error" role="alert" hidden><p id="design-error-text"></p><div class="row"><button type="button" id="design-retry">Tekrar dene</button><button type="button" id="design-to-draft">Taslak görünümüne geç</button></div></div>
     <div class="design-shared" id="design-shared" hidden></div>
-    <section id="artboard-view" aria-label="Tüm sayfalar" hidden>
-     <p id="artboard-summary" role="status"></p><div id="artboard-grid"></div>
+    <section id="artboard-view" aria-label="Sonsuz tuval — tüm sayfalar" hidden>
+     <div class="ic-head"><p id="artboard-summary" role="status"></p><span class="ic-note">Çerçeve konumu yalnız çalışma alanı düzenidir; ekranın CSS yerleşimini değiştirmez.</span></div>
+     <div class="ic-viewport is-select-mode" id="ic-viewport" role="region" aria-label="Sonsuz tuval sahnesi">
+      <div id="artboard-grid"></div>
+      <div class="ic-toolbar" id="ic-toolbar" role="toolbar" aria-label="Tuval araç çubuğu">
+       <button type="button" id="ic-tool-select" aria-pressed="true" title="Çerçeve seç ve taşı">Seç</button>
+       <button type="button" id="ic-tool-pan" aria-pressed="false" title="Tuvali kaydır">Taşı</button>
+       <span class="ic-sep" aria-hidden="true"></span>
+       <button type="button" id="ic-align-grid" title="Ekranları düzenli ızgaraya hizala">Izgara</button>
+       <button type="button" id="ic-align-row" title="Seçili veya tüm ekranları yatay hizala">Yatay</button>
+       <button type="button" id="ic-align-group" title="Ekranları gruplarına göre sırala">Grupla</button>
+       <span class="ic-sep" aria-hidden="true"></span>
+       <button type="button" id="ic-zoom-out" title="Uzaklaştır">−</button>
+       <span class="ic-zoom-val" id="ic-zoom-val">100%</span>
+       <button type="button" id="ic-zoom-in" title="Yakınlaştır">+</button>
+       <button type="button" id="ic-fit-all" title="Tüm ekranları sığdır">Sığdır</button>
+       <button type="button" id="ic-center-sel" title="Seçili ekranı ortala">Ortala</button>
+       <span class="ic-sep" aria-hidden="true"></span>
+       <button type="button" id="ic-dev-desktop" aria-pressed="true" title="Masaüstü görünümü (1280×800)">Masaüstü</button>
+       <button type="button" id="ic-dev-mobile" aria-pressed="false" title="Mobil görünümü (390×844)">Mobil</button>
+       <button type="button" id="ic-dev-both" aria-pressed="false" title="Masaüstü + Mobil yan yana">İkisi</button>
+      </div>
+     </div>
     </section>
     <div class="design-split" id="design-split">
      <figure class="design-fig" id="design-before" hidden><figcaption id="design-before-cap">Şimdiki uygulama</figcaption><div class="design-device is-plain"><div class="design-scroll"><img id="design-before-image" alt=""></div></div></figure>
@@ -2875,73 +2918,393 @@ function toggleArtboard() {
   if (e.artboard) { e.cmp = false; e.respPair = false; e.mode = 'design'; }
   renderCenter(s);
 }
+// --- Sonsuz Tuval (Faz 2: pan, zoom, cerceve tasima, coklu secim, hizalama, kalici canvasLayout) ---
+const icState = {
+  projectId: null,
+  viewport: { x: 24, y: 24, scale: 1 },
+  frames: {},
+  selected: new Set(),
+  tool: 'select', // 'select' | 'pan'
+  deviceMode: 'desktop', // 'desktop' | 'mobile' | 'both'
+  saveTimer: null,
+  loadedLayoutSig: '',
+  dualRequestedSig: '',
+  inited: false,
+};
+function icSyncFromProject() {
+  const prj = currentProject();
+  if (!prj) return;
+  const lay = prj.canvasLayout || { viewport: { x: 24, y: 24, scale: 1 }, frames: {} };
+  const sig = prj.id + '#' + JSON.stringify(lay);
+  if (icState.projectId === prj.id && icState.loadedLayoutSig === sig) return;
+  if (icState.projectId !== prj.id) {
+    icState.projectId = prj.id;
+    icState.selected.clear();
+  }
+  icState.loadedLayoutSig = sig;
+  const vp = lay.viewport || {};
+  icState.viewport = {
+    x: Number.isFinite(vp.x) ? vp.x : 24,
+    y: Number.isFinite(vp.y) ? vp.y : 24,
+    scale: Number.isFinite(vp.scale) ? Math.max(0.25, Math.min(2, vp.scale)) : 1,
+  };
+  icState.frames = Object.assign({}, lay.frames || {});
+}
+function icApplyTransform() {
+  const world = $('artboard-grid');
+  if (world) {
+    const { x, y, scale } = icState.viewport;
+    world.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) scale(${scale})`;
+  }
+  const zv = $('ic-zoom-val');
+  if (zv) zv.textContent = Math.round(icState.viewport.scale * 100) + '%';
+  const vp = $('ic-viewport');
+  if (vp) vp.classList.toggle('is-select-mode', icState.tool === 'select');
+  if ($('ic-tool-select')) $('ic-tool-select').setAttribute('aria-pressed', String(icState.tool === 'select'));
+  if ($('ic-tool-pan')) $('ic-tool-pan').setAttribute('aria-pressed', String(icState.tool === 'pan'));
+  if ($('ic-dev-desktop')) $('ic-dev-desktop').setAttribute('aria-pressed', String(icState.deviceMode === 'desktop'));
+  if ($('ic-dev-mobile')) $('ic-dev-mobile').setAttribute('aria-pressed', String(icState.deviceMode === 'mobile'));
+  if ($('ic-dev-both')) $('ic-dev-both').setAttribute('aria-pressed', String(icState.deviceMode === 'both'));
+}
+function icScheduleSave() {
+  const prj = currentProject();
+  if (!prj) return;
+  clearTimeout(icState.saveTimer);
+  const pid = prj.id;
+  icState.saveTimer = setTimeout(async () => {
+    try {
+      const payload = { viewport: icState.viewport, frames: icState.frames };
+      const { res, data } = await request('/api/projects/' + encodeURIComponent(pid) + '/layout', {
+        method: 'PATCH', body: payload,
+      });
+      if (res.ok && data && data.canvasLayout) {
+        prj.canvasLayout = data.canvasLayout;
+        icState.loadedLayoutSig = pid + '#' + JSON.stringify(data.canvasLayout);
+      }
+    } catch { /* cevrimdisi iken bellekte kalir */ }
+  }, 350);
+}
+function icDefaultFramePos(index, dual) {
+  const colW = dual ? 560 : 380;
+  const rowH = 440;
+  const cols = 3;
+  return { x: 24 + (index % cols) * colW, y: 24 + Math.floor(index / cols) * rowH };
+}
+function icFramePos(base, index) {
+  const cur = icState.frames[base.id];
+  if (cur && Number.isFinite(cur.x) && Number.isFinite(cur.y)) return cur;
+  const def = icDefaultFramePos(index, icState.deviceMode === 'both');
+  if (base.group) def.group = base.group;
+  icState.frames[base.id] = def;
+  return def;
+}
+function icZoomBy(factor) {
+  const vp = $('ic-viewport');
+  const oldScale = icState.viewport.scale;
+  const nextScale = Math.round(Math.max(0.25, Math.min(2, oldScale * factor)) * 100) / 100;
+  if (vp) {
+    const r = vp.getBoundingClientRect();
+    const cx = r.width / 2, cy = r.height / 2;
+    icState.viewport.x = cx - ((cx - icState.viewport.x) / oldScale) * nextScale;
+    icState.viewport.y = cy - ((cy - icState.viewport.y) / oldScale) * nextScale;
+  }
+  icState.viewport.scale = nextScale;
+  icApplyTransform();
+  icScheduleSave();
+}
+function icFitAll() {
+  const vp = $('ic-viewport');
+  const grid = $('artboard-grid');
+  if (!vp || !grid || !grid.children.length) return;
+  const vr = vp.getBoundingClientRect();
+  if (!vr.width || !vr.height) return;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const card of grid.children) {
+    const x = parseFloat(card.style.left) || 0;
+    const y = parseFloat(card.style.top) || 0;
+    const w = card.offsetWidth || 340;
+    const h = card.offsetHeight || 380;
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x + w > maxX) maxX = x + w;
+    if (y + h > maxY) maxY = y + h;
+  }
+  const pad = 40;
+  const bw = Math.max(100, maxX - minX);
+  const bh = Math.max(100, maxY - minY);
+  const scale = Math.round(Math.max(0.25, Math.min(1.2, Math.min((vr.width - pad * 2) / bw, (vr.height - pad * 2 - 44) / bh))) * 100) / 100;
+  icState.viewport.scale = scale;
+  icState.viewport.x = Math.round((vr.width - bw * scale) / 2 - minX * scale);
+  icState.viewport.y = Math.round((vr.height - 44 - bh * scale) / 2 - minY * scale);
+  icApplyTransform();
+  icScheduleSave();
+}
+function icCenterSelected() {
+  const vp = $('ic-viewport');
+  const grid = $('artboard-grid');
+  if (!vp || !grid || !grid.children.length) return;
+  const targetId = icState.selected.size ? [...icState.selected][0] : grid.children[0].dataset.page;
+  const card = [...grid.children].find((c) => c.dataset.page === targetId) || grid.children[0];
+  if (!card) return;
+  const vr = vp.getBoundingClientRect();
+  const s = icState.viewport.scale;
+  const cx = (parseFloat(card.style.left) || 0) + (card.offsetWidth || 340) / 2;
+  const cy = (parseFloat(card.style.top) || 0) + (card.offsetHeight || 380) / 2;
+  icState.viewport.x = Math.round(vr.width / 2 - cx * s);
+  icState.viewport.y = Math.round((vr.height - 44) / 2 - cy * s);
+  icApplyTransform();
+  icScheduleSave();
+}
+function icAlign(mode) {
+  const grid = $('artboard-grid');
+  if (!grid || !grid.children.length) return;
+  const cards = [...grid.children];
+  const targets = icState.selected.size >= 2 ? cards.filter((c) => icState.selected.has(c.dataset.page)) : cards;
+  const dual = icState.deviceMode === 'both';
+  const colW = dual ? 560 : 380;
+  const rowH = 440;
+  if (mode === 'row') {
+    const startY = targets.length ? (parseFloat(targets[0].style.top) || 24) : 24;
+    targets.forEach((c, i) => {
+      const x = 24 + i * colW, y = startY;
+      icState.frames[c.dataset.page] = { ...(icState.frames[c.dataset.page] || {}), x, y };
+      c.style.left = x + 'px'; c.style.top = y + 'px';
+    });
+  } else if (mode === 'group') {
+    const groups = new Map();
+    for (const c of cards) {
+      const g = c.dataset.group || 'Genel';
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(c);
+    }
+    let row = 0;
+    for (const [, list] of groups) {
+      list.forEach((c, i) => {
+        const x = 24 + i * colW, y = 24 + row * rowH;
+        icState.frames[c.dataset.page] = { ...(icState.frames[c.dataset.page] || {}), x, y };
+        c.style.left = x + 'px'; c.style.top = y + 'px';
+      });
+      row++;
+    }
+  } else {
+    targets.forEach((c, i) => {
+      const pos = icDefaultFramePos(i, dual);
+      icState.frames[c.dataset.page] = { ...(icState.frames[c.dataset.page] || {}), x: pos.x, y: pos.y };
+      c.style.left = pos.x + 'px'; c.style.top = pos.y + 'px';
+    });
+  }
+  icScheduleSave();
+}
+function icInitEvents() {
+  if (icState.inited) return;
+  icState.inited = true;
+  const vp = $('ic-viewport');
+  if (!vp) return;
+  let drag = null;
+  vp.addEventListener('pointerdown', (ev) => {
+    if (ev.target.closest('#ic-toolbar') || ev.target.closest('.artboard-actions') || ev.target.closest('.variant-strip') || ev.target.closest('.ab-box')) return;
+    const handle = ev.target.closest('.ab-drag-handle');
+    if (handle && icState.tool === 'select' && ev.button === 0) {
+      const card = handle.closest('.artboard-card');
+      if (!card) return;
+      const pid = card.dataset.page;
+      if (ev.shiftKey) {
+        if (icState.selected.has(pid)) icState.selected.delete(pid);
+        else icState.selected.add(pid);
+      } else if (!icState.selected.has(pid)) {
+        icState.selected.clear();
+        icState.selected.add(pid);
+      }
+      for (const c of $('artboard-grid').children) {
+        c.classList.toggle('is-selected-frame', icState.selected.has(c.dataset.page));
+      }
+      const moving = [...$('artboard-grid').children].filter((c) => icState.selected.has(c.dataset.page));
+      drag = {
+        kind: 'frame',
+        pointerId: ev.pointerId,
+        startX: ev.clientX,
+        startY: ev.clientY,
+        moved: false,
+        items: moving.map((c) => ({ card: c, id: c.dataset.page, x0: parseFloat(c.style.left) || 0, y0: parseFloat(c.style.top) || 0 })),
+      };
+      moving.forEach((c) => c.classList.add('is-dragging'));
+      try { vp.setPointerCapture(ev.pointerId); } catch { /* yok */ }
+      return;
+    }
+    if (!ev.target.closest('.artboard-card') || icState.tool === 'pan' || ev.button === 1) {
+      drag = {
+        kind: 'pan',
+        pointerId: ev.pointerId,
+        startX: ev.clientX,
+        startY: ev.clientY,
+        vx0: icState.viewport.x,
+        vy0: icState.viewport.y,
+        moved: false,
+      };
+      vp.classList.add('is-panning');
+      try { vp.setPointerCapture(ev.pointerId); } catch { /* yok */ }
+    }
+  });
+  vp.addEventListener('pointermove', (ev) => {
+    if (!drag || ev.pointerId !== drag.pointerId) return;
+    const dx = ev.clientX - drag.startX;
+    const dy = ev.clientY - drag.startY;
+    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) drag.moved = true;
+    if (drag.kind === 'pan') {
+      icState.viewport.x = drag.vx0 + dx;
+      icState.viewport.y = drag.vy0 + dy;
+      icApplyTransform();
+    } else if (drag.kind === 'frame') {
+      const s = icState.viewport.scale || 1;
+      for (const it of drag.items) {
+        const nx = Math.round(it.x0 + dx / s);
+        const ny = Math.round(it.y0 + dy / s);
+        it.card.style.left = nx + 'px';
+        it.card.style.top = ny + 'px';
+        icState.frames[it.id] = { ...(icState.frames[it.id] || {}), x: nx, y: ny };
+      }
+    }
+  });
+  const endDrag = (ev) => {
+    if (!drag || ev.pointerId !== drag.pointerId) return;
+    if (drag.kind === 'pan') vp.classList.remove('is-panning');
+    if (drag.kind === 'frame') drag.items.forEach((it) => it.card.classList.remove('is-dragging'));
+    if (drag.moved) icScheduleSave();
+    drag = null;
+  };
+  vp.addEventListener('pointerup', endDrag);
+  vp.addEventListener('pointercancel', endDrag);
+  vp.addEventListener('wheel', (ev) => {
+    if (ev.ctrlKey || ev.metaKey) {
+      ev.preventDefault();
+      icZoomBy(ev.deltaY < 0 ? 1.12 : 1 / 1.12);
+    }
+  }, { passive: false });
+  $('ic-tool-select').addEventListener('click', () => { icState.tool = 'select'; icApplyTransform(); });
+  $('ic-tool-pan').addEventListener('click', () => { icState.tool = 'pan'; icApplyTransform(); });
+  $('ic-align-grid').addEventListener('click', () => icAlign('grid'));
+  $('ic-align-row').addEventListener('click', () => icAlign('row'));
+  $('ic-align-group').addEventListener('click', () => icAlign('group'));
+  $('ic-zoom-in').addEventListener('click', () => icZoomBy(1.15));
+  $('ic-zoom-out').addEventListener('click', () => icZoomBy(1 / 1.15));
+  $('ic-fit-all').addEventListener('click', icFitAll);
+  $('ic-center-sel').addEventListener('click', icCenterSelected);
+  const setDevMode = (mode, vpKey) => {
+    icState.deviceMode = mode;
+    const s = currentSession();
+    if (s) {
+      const e = protoEntry(s.id);
+      if (vpKey) { e.vpKey = vpKey; designLastVp = vpKey; void refreshProto(s, true); }
+      if (mode === 'both') void refreshProto(s, true);
+      renderCenter(s);
+    }
+    icApplyTransform();
+  };
+  $('ic-dev-desktop').addEventListener('click', () => setDevMode('desktop', '1280x800'));
+  $('ic-dev-mobile').addEventListener('click', () => setDevMode('mobile', '390x844'));
+  $('ic-dev-both').addEventListener('click', () => setDevMode('both', '1280x800'));
+}
 function renderArtboard(s, e, pages, bases, m, hash) {
+  icInitEvents();
+  icSyncFromProject();
   const grid = $('artboard-grid');
   const editable = hash === s.prototype.hash && !approvedNow(s);
   const cards = new Map([...grid.children].map(card => [card.dataset.page, card]));
+  const dual = icState.deviceMode === 'both';
+  const mobMap = dual && e.byVp ? e.byVp.get('390x844') : null;
+  const dualSig = s.id + '#' + hash;
+  if (dual && (!mobMap || mobMap.hash !== hash) && icState.dualRequestedSig !== dualSig) {
+    icState.dualRequestedSig = dualSig;
+    const prevVp = e.vpKey;
+    e.vpKey = '390x844';
+    void refreshProto(s, false).finally(() => { if (e.vpKey === '390x844' && icState.deviceMode === 'both') e.vpKey = prevVp; });
+  }
   let hits = 0;
   for (const [index, base] of bases.entries()) {
     const variants = pages.filter(p => p.variantOf === base.id);
     const page = variants.find(p => p.id === e.cardStates.get(base.id)) || base;
     const shot = m?.pages.find(p => p.id === page.id)?.shot;
+    const mobShot = dual ? mobMap?.pages.find(p => p.id === page.id)?.shot : null;
     const parts = (s.decisions || []).filter(d => validDesignBox(shot?.boxes?.[d.targetId]));
     const changed = parts.filter(d => isChanged(d) || edits.get(d.id)?.dirty);
     const notes = draftNotes(s).filter(n => n.page === base.id || variants.some(p => p.id === n.page)).length;
     const card = cards.get(base.id) || el('article', 'artboard-card');
     cards.delete(base.id);
     card.dataset.page = base.id;
+    card.dataset.group = base.group || '';
+    const pos = icFramePos(base, index);
+    card.style.left = pos.x + 'px';
+    card.style.top = pos.y + 'px';
+    card.classList.toggle('is-dual', dual);
+    card.classList.toggle('is-selected-frame', icState.selected.has(base.id));
     if (grid.children[index] !== card) grid.insertBefore(card, grid.children[index] || null);
     const hit = parts.some(d => d.targetId === selectedTarget);
     card.classList.toggle('is-shared-hit', hit);
     if (hit) hits++;
-    const sig = JSON.stringify([s.id, hash, e.vpKey, base, variants, page.id, shot?.at, shot?.boxes,
+    const sig = JSON.stringify([s.id, hash, e.vpKey, dual, base, variants, page.id, shot?.at, shot?.boxes, mobShot?.at,
       parts.map(d => [d.targetId, d.title]), changed.map(d => d.targetId), notes, editable, m?.error]);
     if (card.dataset.sig !== sig) {
       card.dataset.sig = sig;
       const focus = captureFocus(card);
-      const title = el('header');
-      title.appendChild(el('h3', null, base.title));
-      if (page.path || base.path) title.appendChild(el('span', 'artboard-path', page.path || base.path));
+      const title = el('header', 'ab-drag-handle');
+      const titleLeft = el('div');
+      titleLeft.appendChild(el('h3', null, base.title));
+      if (page.path || base.path) titleLeft.appendChild(el('span', 'artboard-path', page.path || base.path));
+      title.appendChild(titleLeft);
+      if (base.group) title.appendChild(el('span', 'ab-group-tag', base.group));
       const badges = el('div', 'artboard-badges');
       if (shot) badges.appendChild(textSpan(parts.length + ' parça' + (changed.length ? ' · ' + changed.length + ' değiştirildi' : '')));
       if (notes) badges.appendChild(el('span', 'ab-note', notes + ' not'));
+      if (base.device === 'desktop') badges.appendChild(el('span', 'ab-warn', 'Mobil varyant yok'));
+      if (base.device === 'mobile') badges.appendChild(el('span', 'ab-warn', 'Masaüstü varyant yok'));
       const strip = el('div', 'variant-strip');
       renderVariants(strip, base, variants, page.id, id => {
         e.page = id;
         renderCenter(currentSession());
       });
-      const preview = el('div', 'ab-preview');
-      if (shot) {
-        const stage = el('div', 'ab-stage'), img = el('img');
-        img.alt = page.title + ' önizlemesi';
-        img.width = shot.width; img.height = shot.height;
-        img.src = prototypePng(s.id, page.id, e.vpKey, hash, shot.at);
-        stage.appendChild(img);
-        // İç içe parçalarda küçük kutu üstte kalır.
-        const area = d => shot.boxes[d.targetId].w * shot.boxes[d.targetId].h;
-        for (const d of parts.sort((a, b) => area(b) - area(a))) {
-          const box = studioButton('', 'design-box ab-box', 'ab:' + d.targetId, () => {
-            e.page = page.id;
-            selectTarget(d.targetId);
-            setInspTab('decision');
-            if (mobileTabs()) setMtab('decision');
-            $('decision-text').scrollIntoView({ block: 'nearest' });
-          });
-          box.dataset.target = d.targetId;
-          box.setAttribute('aria-label', d.title);
-          box.title = d.title;
-          positionDesignBox(box, shot.boxes[d.targetId], shot);
-          stage.appendChild(box);
-        }
-        preview.appendChild(stage);
-      } else preview.appendChild(el('p', 'design-placeholder', m?.error ? 'Görüntü alınamadı.' : 'Sayfa çiziliyor…'));
+      const mkPreview = (sh, vpKeyUsed, clickable) => {
+        const preview = el('div', 'ab-preview');
+        if (sh) {
+          const stage = el('div', 'ab-stage'), img = el('img');
+          img.alt = page.title + ' önizlemesi';
+          img.width = sh.width; img.height = sh.height;
+          img.src = prototypePng(s.id, page.id, vpKeyUsed, hash, sh.at);
+          stage.appendChild(img);
+          if (clickable) {
+            const area = d => sh.boxes[d.targetId].w * sh.boxes[d.targetId].h;
+            for (const d of parts.sort((a, b) => area(b) - area(a))) {
+              const box = studioButton('', 'design-box ab-box', 'ab:' + d.targetId, () => {
+                e.page = page.id;
+                selectTarget(d.targetId);
+                setInspTab('decision');
+                if (mobileTabs()) setMtab('decision');
+                $('decision-text').scrollIntoView({ block: 'nearest' });
+              });
+              box.dataset.target = d.targetId;
+              box.setAttribute('aria-label', d.title);
+              box.title = d.title;
+              positionDesignBox(box, sh.boxes[d.targetId], sh);
+              stage.appendChild(box);
+            }
+          }
+          preview.appendChild(stage);
+        } else preview.appendChild(el('p', 'design-placeholder', m?.error ? 'Görüntü alınamadı.' : 'Sayfa çiziliyor…'));
+        return preview;
+      };
+      let previewWrap;
+      if (dual) {
+        previewWrap = el('div', 'ab-preview-dual');
+        previewWrap.append(mkPreview(shot, e.vpKey, true), mkPreview(mobShot, '390x844', false));
+      } else {
+        previewWrap = mkPreview(shot, e.vpKey, true);
+      }
       const actions = el('div', 'artboard-actions');
       actions.appendChild(studioButton('Odağa al', 'studio-btn', 'focus', () => gotoDesignPage(page.id, false)));
       if (editable) actions.appendChild(studioButton('Not ekle', 'studio-btn', 'note', () => {
         gotoDesignPage(page.id, false);
         setNoteMode(true);
       }));
-      card.replaceChildren(title, badges, strip, preview, actions);
+      card.replaceChildren(title, badges, strip, previewWrap, actions);
       restoreFocus(card, focus);
     }
     for (const box of card.querySelectorAll('.ab-box')) {
@@ -2951,8 +3314,10 @@ function renderArtboard(s, e, pages, bases, m, hash) {
     }
   }
   for (const card of cards.values()) card.remove();
-  const summary = hits >= 2 ? '“' + currentDecision().title + '” ' + hits + ' sayfada ortak · seçili parçanın kararı düzenlenebilir'
-    : bases.length + ' sayfa · Kararını düzenlemek için bir parça seç.';
+  icApplyTransform();
+  const selNote = icState.selected.size >= 2 ? ` · ${icState.selected.size} ekran seçili` : '';
+  const summary = hits >= 2 ? '“' + currentDecision().title + '” ' + hits + ' sayfada ortak · seçili parçanın kararı düzenlenebilir' + selNote
+    : bases.length + ' ekran · Çerçeveleri sürükleyebilir, yakınlaştırabilir veya tam boy açabilirsin.' + selNote;
   if ($('artboard-summary').textContent !== summary) $('artboard-summary').textContent = summary;
 }
 function renderStylePanel(s, styles, canNote) {
