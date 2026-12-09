@@ -1,7 +1,7 @@
 'use strict';
 // Bagimliliksiz, satir sonlu JSON-RPC stdio MCP sunucusu. stdout yalniz protokol.
 const readline = require('node:readline');
-const { redact } = require('./common');
+const { redact, request } = require('./common');
 const { submitPlan, waitForApproval, lockedLayerNotice } = require('./plan-core');
 
 // Eklenti olarak calisirken Claude Code proje kokunu CLAUDE_PROJECT_DIR ile verir (belge); yoksa surecin klasoru.
@@ -55,6 +55,19 @@ const TOOLS = [
     name: 'tuval_bekle',
     description: 'Gonderilmis plan icin ayni session_id ile kullanici onayini bekle. Yeni plan veya onay olusturmaz.',
     inputSchema: { type: 'object', additionalProperties: true, required: ['session_id'], properties: { session_id: sessionSchema } },
+  },
+  {
+    name: 'tuval_ek_oku',
+    description: 'Aktif projenin kullanici tarafindan yuklenmis dosya veya gorsel ekini salt-okunur okur (Markdown/TXT metin, PNG/JPEG/WebP gorsel). Yalniz bu oturumun projesine ait ekler okunabilir.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: true,
+      required: ['session_id', 'attachment_id'],
+      properties: {
+        session_id: sessionSchema,
+        attachment_id: { type: 'string', pattern: '^att-[a-f0-9]{16}$', description: 'Proje ek kimligi (or. att-0123456789abcdef).' },
+      },
+    },
   },
 ];
 
@@ -118,6 +131,39 @@ async function callTool(params, signal) {
   const args = params.arguments;
   const invalid = schemaError(args, tool.inputSchema, 'Girdi');
   if (invalid) return toolResult({ status: 'error', text: invalid });
+  if (tool.name === 'tuval_ek_oku') {
+    let r;
+    try {
+      r = await request('GET', `/api/sessions/${encodeURIComponent(args.session_id)}/attachments/${encodeURIComponent(args.attachment_id)}`, undefined, { timeoutMs: 10000 });
+    } catch (e) {
+      return toolResult({ status: 'error', text: 'Ek okunamadi: ' + (e && e.message) }, args.session_id);
+    }
+    if (!r || r.status !== 200 || !r.json || !r.json.ok || !r.json.attachment) {
+      const why = r ? ('HTTP ' + r.status + ': ' + String((r.json && r.json.error) || '')) : 'yanit yok';
+      return toolResult({ status: 'error', text: 'Proje eki bulunamadi veya erisilemedi (' + why + ').' }, args.session_id);
+    }
+    const att = r.json.attachment;
+    const header = `Proje eki: ${att.name} (${att.id}, ${att.mime}, ${att.bytes} bayt)` + (att.note ? `\nAciklama: ${att.note}` : '');
+    if (r.json.encoding === 'utf8') {
+      const text = header + '\n\n' + String(r.json.content || '');
+      return { isError: false, content: [{ type: 'text', text }], structuredContent: { status: 'ok', attachment: att, text } };
+    }
+    if (att.kind === 'image') {
+      return {
+        isError: false,
+        content: [
+          { type: 'text', text: header + '\n(Gorsel asagida dogrudan iletildi; tasarim/revizyonda referans olarak kullanabilirsin.)' },
+          { type: 'image', data: String(r.json.content || ''), mimeType: att.mime },
+        ],
+        structuredContent: { status: 'ok', attachment: att },
+      };
+    }
+    return {
+      isError: false,
+      content: [{ type: 'text', text: header + '\n(Ikili belge; base64 boyutu: ' + String(r.json.content || '').length + ' karakter)' }],
+      structuredContent: { status: 'ok', attachment: att, encoding: 'base64', content: String(r.json.content || '') },
+    };
+  }
   let submitted;
   if (tool.name === 'tuval_plan') {
     submitted = await submitPlan({ session: args.session_id, cwd, plan: { summary: args.summary, items: args.items, preview_url: args.preview_url, prototype: args.prototype } });

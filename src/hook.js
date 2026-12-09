@@ -32,9 +32,9 @@ const DRAFT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit']);
 // Alt ajan (Task/Agent) KAPIDA: alt ajan kendi oturumunda kendi araclarini calistirir ve
 // ana oturumun kararini devralmaz; muaf tutulursa onay kapisi tamamen atlanir (bkz. test/cekirdek-guven).
 // WebFetch: yerel servise (onay ucuna) istek atabilecek tek kapisiz ag araci oldugu icin kapida.
-const TUVAL_MCP = /^mcp__(?:plugin_tuval_)?tuval__tuval_(?:plan|bekle)$/;
+const TUVAL_MCP = /^mcp__(?:plugin_tuval_)?tuval__tuval_(?:plan|bekle|ek_oku)$/;
 // Eklenti kipinde projedeki baska bir 'tuval' adli MCP sunucusu muaf sayilmasin.
-const TUVAL_MCP_EKLENTI = /^mcp__plugin_tuval_tuval__tuval_(?:plan|bekle)$/;
+const TUVAL_MCP_EKLENTI = /^mcp__plugin_tuval_tuval__tuval_(?:plan|bekle|ek_oku)$/;
 // Kapi IZIN LISTESIYLE calisir (Fable H1): yalniz asagidaki salt-okunur / yalniz-ajan-ici araclar kapi disidir.
 // Listede olmayan HER arac (yeni ya da bilinmeyen yazma araclari dahil) kapiya girer: fail-closed.
 // WebFetch kapida: yerel servise (onay ucuna) istek atabilir. Monitor/SendMessage komut calistirir/iletir: kapida.
@@ -608,8 +608,8 @@ async function handlePrompt(p) {
       projectLines.push(`Proje gereksinimleri (${projectCtx.requirementsCount}): ${titles}`);
     }
     if (Array.isArray(projectCtx.attachments) && projectCtx.attachments.length > 0) {
-      const atts = projectCtx.attachments.slice(0, 6).map((a) => `${cleanLine(a.name, 80)}${a.note ? ' (' + cleanLine(a.note, 80) + ')' : ''}`).join(', ');
-      projectLines.push(`Proje dosya/gorsel ekleri (${projectCtx.attachments.length}): ${atts}`);
+      const atts = projectCtx.attachments.slice(0, 6).map((a) => `[${cleanLine(a.id, 30)}] ${cleanLine(a.name, 80)} (${cleanLine(a.mime, 40)}${a.note ? ' — ' + cleanLine(a.note, 80) : ''})`).join(', ');
+      projectLines.push(`Proje dosya/gorsel ekleri (${projectCtx.attachments.length}): ${atts}. Icerigi okumak/gormek icin tuval_ek_oku(session_id, attachment_id) aracini kullan.`);
     }
     if (projectCtx.previousSession) {
       projectLines.push(`Onceki proje oturumu: revizyon ${projectCtx.previousSession.revision} (${cleanLine(projectCtx.previousSession.phase, 40)}) — ${cleanLine(projectCtx.previousSession.summary, 160)}`);

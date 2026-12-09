@@ -1660,6 +1660,24 @@ function createApp(o = {}) {
       save();
       return [200, { ok: true, attachment: saved.attachment, project: projectView(prj) }];
     }
+    if (m === 'GET' && (mt = p.match(/^\/api\/sessions\/([^/]+)\/attachments\/([^/]+)$/))) {
+      // Ajan yalniz KENDI oturumunun ait oldugu projenin eklerini salt-okunur okuyabilir (projeler arasi izolasyon).
+      const s = model.sessions[mt[1]];
+      if (!s || !s.projectId) return [404, { error: 'oturum yok' }];
+      const prj = proje.PRJ_ID_RE.test(s.projectId) ? model.projects[s.projectId] : null;
+      if (!prj) return [404, { error: 'proje yok' }];
+      const loaded = proje.readAttachment(dir, prj, mt[2]);
+      if (!loaded) return [404, { error: 'ek yok' }];
+      const rec = loaded.record;
+      const isText = rec.mime === 'text/markdown' || rec.mime === 'text/plain';
+      return [200, {
+        ok: true,
+        projectId: prj.id,
+        attachment: rec,
+        encoding: isText ? 'utf8' : 'base64',
+        content: isText ? loaded.data.toString('utf8') : loaded.data.toString('base64'),
+      }];
+    }
     if (m === 'GET' && (mt = p.match(/^\/api\/projects\/([^/]+)\/attachments\/([^/.]+)(?:\.img)?$/))) {
       if (!req.tuvalUi) return UI_ONLY;
       const prj = proje.PRJ_ID_RE.test(mt[1]) ? model.projects[mt[1]] : null;
