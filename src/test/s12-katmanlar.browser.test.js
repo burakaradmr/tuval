@@ -245,7 +245,7 @@ test('Mamatlar Bahçe · kilitli katmanlar, canlı PNG ve Artboard, çakışma v
       assert.deepEqual((await api('GET', endpoint)).layers.filter(l => l.enabled).map(l => l.id), [cards.id, branches.id]);
 
       await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-      await click('#design-layers-btn');
+      await click('#mtab-notes');
       await until("document.body.dataset.mtab === 'notes' && !!$('layers-panel').getClientRects().length");
       assert.equal(await read("$('layers-panel').scrollWidth <= $('layers-panel').clientWidth && $('layers-panel').getBoundingClientRect().right <= innerWidth"), true);
       assert.equal(await read("document.querySelector('#layers-list li:first-child .layer-up').disabled && document.querySelector('#layers-list li:last-child .layer-down').disabled"), true);

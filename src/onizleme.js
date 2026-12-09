@@ -49,11 +49,15 @@ const CDP_PIPE = process.platform === 'linux' && process.env.TUVAL_CDP_PORT !== 
 function pipeConn(proc) {
   const out = proc.stdio[3]; const inp = proc.stdio[4];
   const listeners = new Set(); const waiting = new Map();
-  let buf = Buffer.alloc(0); let seq = 1e6; let closed = false;
-  const fail = () => { closed = true; for (const [, w] of waiting) w.no(new Error('CDP borusu kapandi')); waiting.clear(); };
+  let chunks = []; let totalLen = 0; let seq = 1e6; let closed = false;
+  const fail = () => { closed = true; chunks = []; totalLen = 0; for (const [, w] of waiting) w.no(new Error('CDP borusu kapandi')); waiting.clear(); };
   inp.on('data', (chunk) => {
-    buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
-    if (buf.length > 64 * 1024 * 1024) { buf = Buffer.alloc(0); return; }
+    totalLen += chunk.length;
+    if (totalLen > 64 * 1024 * 1024) { chunks = []; totalLen = 0; return; }
+    chunks.push(chunk);
+    if (chunk.indexOf(0) < 0) return;
+    let buf = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, totalLen);
+    chunks = []; totalLen = 0;
     let i;
     while ((i = buf.indexOf(0)) >= 0) {
       const raw = buf.subarray(0, i).toString('utf8'); buf = buf.subarray(i + 1);
@@ -61,6 +65,7 @@ function pipeConn(proc) {
       if (!m.sessionId && m.id && waiting.has(m.id)) { const w = waiting.get(m.id); waiting.delete(m.id); m.error ? w.no(new Error(m.error.message)) : w.ok(m.result); continue; }
       for (const l of listeners) l(m);
     }
+    if (buf.length) { chunks.push(buf); totalLen = buf.length; }
   });
   inp.on('close', fail); out.on('error', fail); inp.on('error', fail);
   const raw = (obj) => { if (!closed) out.write(JSON.stringify(obj) + '\0'); };
@@ -633,7 +638,11 @@ async function captureOnce({ url, selectors = {}, width = 1280, height = 800, dp
     w.idleTimer = setTimeout(closeWarm, 800);
     if (w.idleTimer.unref) w.idleTimer.unref();
     w.policy = null; // yakalamalar arasi sayfanin her istegi engellenir
-    const out = { png: Buffer.from(shot.data, 'base64'), boxes: info.boxes, elements: Array.isArray(info.elements) ? info.elements : [], styles: info.styles, width, height: fullH, url, title: info.title, blocked: policy.blocked.slice(0, 50) };
+    const pngBuf = Buffer.from(shot.data, 'base64');
+    const isPng = pngBuf.length >= 24 && pngBuf[0] === 0x89 && pngBuf[1] === 0x50 && pngBuf[2] === 0x4e && pngBuf[3] === 0x47;
+    const pixelWidth = isPng ? pngBuf.readUInt32BE(16) : width * scale;
+    const pixelHeight = isPng ? pngBuf.readUInt32BE(20) : fullH * scale;
+    const out = { png: pngBuf, boxes: info.boxes, elements: Array.isArray(info.elements) ? info.elements : [], styles: info.styles, width, height: fullH, pixelWidth, pixelHeight, dpr: scale, url, title: info.title, blocked: policy.blocked.slice(0, 50) };
     if (probeValue !== undefined) out.probe = probeValue;
     if (lockOverrides) out.lockOverrides = lockOverrides;
     return out;

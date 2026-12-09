@@ -1168,7 +1168,13 @@ function createApp(o = {}) {
     if (model.sessions[sid] && model.sessions[sid].yazildi) return true;
     return events.some((e) => e.session_id === sid && e.type === 'write_done');
   }
-  const shotMeta = (x) => (x ? { at: x.at, width: x.width, height: x.height, title: x.title, boxes: x.boxes, ...(x.styles ? { styles: x.styles } : {}) } : null);
+  const shotMeta = (x) => (x ? {
+    at: x.at, width: x.width, height: x.height, title: x.title, boxes: x.boxes,
+    ...(x.pixelWidth ? { pixelWidth: x.pixelWidth } : {}),
+    ...(x.pixelHeight ? { pixelHeight: x.pixelHeight } : {}),
+    ...(x.dpr ? { dpr: x.dpr } : {}),
+    ...(x.styles ? { styles: x.styles } : {}),
+  } : null);
   function previewView(s) {
     const pv = previews[s.id] || {};
     const vp = vpOf(s); const slot = slotOf(s.id, vp.key);
@@ -1284,7 +1290,8 @@ function createApp(o = {}) {
   function psOf(s) {
     let ps = protoShots[s.id];
     const dk = decKey(s);
-    if (!ps || ps.dkey !== dk) ps = protoShots[s.id] = { dkey: dk, busy: false, error: null, want: new Set(), shots: {} };
+    if (!ps || ps.dkey !== dk) ps = protoShots[s.id] = { dkey: dk, busy: false, error: null, want: new Set(), wantPages: new Map(), shots: {} };
+    if (!ps.wantPages) ps.wantPages = new Map();
     ps.used = Date.now();
     const idle = Object.keys(protoShots).filter((k) => k !== s.id && !protoShots[k].busy).sort((a, b) => protoShots[a].used - protoShots[b].used);
     while (Object.keys(protoShots).length > PROTO_KEEP && idle.length) {
@@ -1293,13 +1300,18 @@ function createApp(o = {}) {
     }
     return ps;
   }
-  function protoView(s, vp, ver, dpr = 1) {
+  function protoView(s, vp, ver, dpr = 1, reqPageIds = null) {
     const ps = protoShots[s.id] || { shots: {} };
     const vpTag = dpr === 2 ? vp.key + '@2x' : vp.key;
-    const slot = ps.dkey === decKey(s) ? (ps.shots[ver.hash + '|' + vpTag] || {}) : {};
+    const jobKey = ver.hash + '|' + vpTag;
+    const slot = ps.dkey === decKey(s) ? (ps.shots[jobKey] || {}) : {};
+    const targetIds = Array.isArray(reqPageIds) && reqPageIds.length ? reqPageIds : ver.pages.map((pg) => pg.id);
+    const hasMissingTarget = targetIds.some((id) => !slot[id]);
+    const busy = Boolean(ps.busy && hasMissingTarget);
     return { hash: ver.hash, revision: ver.revision || null, current: Boolean(s.prototype && ver.hash === s.prototype.hash),
       approved: Boolean(s.approvedPrototype && ver.hash === s.approvedPrototype.hash),
-      busy: Boolean(ps.busy), error: ps.error || null, errorCode: ps.errorCode || null,
+      busy, error: ps.error || null, errorCode: ps.errorCode || null,
+      dpr,
       ...layerView(ver.layerState),
       runtimeLockWarnings: ver.pages.flatMap(({ id }) =>
         (slot[id]?.lockOverrides || []).map((warning) => ({ ...warning, page: id }))),
@@ -1307,6 +1319,8 @@ function createApp(o = {}) {
       versions: protoVersions(s).map((v) => ({ hash: v.hash, revision: v.revision || null, at: v.at, current: Boolean(s.prototype && v.hash === s.prototype.hash), approved: Boolean(s.approvedPrototype && v.hash === s.approvedPrototype.hash) })),
       pages: ver.pages.map((pg) => ({
         id: pg.id, title: pg.title, path: pg.path || null, shot: shotMeta(slot[pg.id]),
+        ...(pg.group !== undefined ? { group: pg.group } : {}),
+        ...(pg.device !== undefined ? { device: pg.device } : {}),
         ...(pg.variantOf !== undefined ? { variantOf: pg.variantOf } : {}),
         ...(pg.stateLabel !== undefined ? { stateLabel: pg.stateLabel } : {}),
       })) };
@@ -1325,23 +1339,63 @@ function createApp(o = {}) {
     if (!st || new URL(url).origin !== new URL(st.url).origin) return null;
     return { origin: new URL(st.url).origin, header: onizleme.PREVIEW_KEY_HEADER, key: st.key };
   }
+  const PROTO_MAX_SESSION_BYTES = 64 * 1024 * 1024;
+  const PROTO_MAX_TOTAL_BYTES = 192 * 1024 * 1024;
+  function evictProtoMemory(activeSid, activeJob, protectedPages) {
+    const entries = [];
+    let totalBytes = 0;
+    const sessionBytes = new Map();
+    for (const [sid, ps] of Object.entries(protoShots)) {
+      if (!ps || !ps.shots) continue;
+      for (const [job, slot] of Object.entries(ps.shots)) {
+        if (!slot || typeof slot !== 'object') continue;
+        for (const [pgId, sh] of Object.entries(slot)) {
+          if (!sh || !Buffer.isBuffer(sh.png)) continue;
+          const bytes = sh.png.length;
+          totalBytes += bytes;
+          sessionBytes.set(sid, (sessionBytes.get(sid) || 0) + bytes);
+          const isProtected = sid === activeSid && job === activeJob && protectedPages && protectedPages.has(pgId);
+          if (!isProtected) entries.push({ sid, job, pgId, bytes, usedAt: sh.usedAt || 0 });
+        }
+      }
+    }
+    if (totalBytes <= PROTO_MAX_TOTAL_BYTES && (sessionBytes.get(activeSid) || 0) <= PROTO_MAX_SESSION_BYTES) return;
+    entries.sort((a, b) => a.usedAt - b.usedAt);
+    for (const e of entries) {
+      const sBytes = sessionBytes.get(e.sid) || 0;
+      const needTotal = totalBytes > PROTO_MAX_TOTAL_BYTES;
+      const needSession = e.sid === activeSid && sBytes > PROTO_MAX_SESSION_BYTES;
+      if (!needTotal && !needSession) continue;
+      const slot = protoShots[e.sid]?.shots?.[e.job];
+      if (slot && slot[e.pgId]) {
+        delete slot[e.pgId];
+        totalBytes -= e.bytes;
+        sessionBytes.set(e.sid, sBytes - e.bytes);
+      }
+      if (totalBytes <= PROTO_MAX_TOTAL_BYTES && (sessionBytes.get(activeSid) || 0) <= PROTO_MAX_SESSION_BYTES) break;
+    }
+  }
   // Istenen surum x boyut (ya da uygulama) icin eksik sayfalari sirayla ceker. Tarayici tek; ayni anda tek yakalama.
   async function runProto(sid) {
     const s = model.sessions[sid]; const ps = protoShots[sid];
     if (!s || !ps || ps.busy) return;
     ps.busy = true; ps.error = null; ps.errorCode = null;
+    let currentJob = null;
     try {
       while (ps.want.size && !closed) {
-        const job = ps.want.values().next().value; ps.want.delete(job);
+        const job = ps.want.values().next().value;
+        currentJob = job;
         const parts = job.split('|');
         const isApp = parts[0] === 'app';
         const hash = isApp ? parts[1] : parts[0];
         const rawVp = isApp ? parts[2] : parts[1];
         const dpr = rawVp && rawVp.endsWith('@2x') ? 2 : 1;
-        const vp = cihaz.parseKey(rawVp ? rawVp.replace(/@2x$/, '') : ''); if (!vp) continue;
-        const ver = isApp ? (s.approvedPrototype && s.approvedPrototype.hash === hash ? s.approvedPrototype : null) : findVersion(s, hash); if (!ver) continue;
+        const vp = cihaz.parseKey(rawVp ? rawVp.replace(/@2x$/, '') : '');
+        if (!vp) { ps.want.delete(job); ps.wantPages.delete(job); continue; }
+        const ver = isApp ? (s.approvedPrototype && s.approvedPrototype.hash === hash ? s.approvedPrototype : null) : findVersion(s, hash);
+        if (!ver) { ps.want.delete(job); ps.wantPages.delete(job); continue; }
         const appBase = isApp ? parts.slice(4).join('|') : null;
-        if (isApp && appBase !== (s.previewUrl || '')) { delete ps.shots[job]; continue; } // adres degisti: eski is
+        if (isApp && appBase !== (s.previewUrl || '')) { delete ps.shots[job]; ps.want.delete(job); ps.wantPages.delete(job); continue; } // adres degisti: eski is
         const dk = ps.dkey;
         const selectors = {};
         for (const d of decisionsOf(sid)) selectors[d.targetId] = '[data-tuval="' + d.targetId + '"]';
@@ -1350,8 +1404,18 @@ function createApp(o = {}) {
         const checkLayerLocks = activeCss.some((l) => l.locked) && activeCss.some((l) => !l.locked);
         let st = null;
         if (!isApp) { st = await ensureProtoServer(s); prototip.migrateFlat(dir, sid, ver.hash); }
-        for (const [i, pg] of ver.pages.entries()) {
-          if (slot[pg.id]) continue;
+        let capturedCount = 0;
+        // Ayni turda bir sayfa en fazla bir kez yakalanir (eviction <-> yakalama dongusu imkansiz).
+        const attempted = new Set();
+        while (!closed) {
+          const reqList = ps.wantPages.get(job);
+          const candidatePages = Array.isArray(reqList) && reqList.length
+            ? reqList.map((id) => ver.pages.find((p) => p.id === id)).filter(Boolean)
+            : ver.pages;
+          const pg = candidatePages.find((p) => !slot[p.id] && !attempted.has(p.id));
+          if (!pg) { ps.want.delete(job); ps.wantPages.delete(job); break; }
+          attempted.add(pg.id);
+          const i = ver.pages.findIndex((p) => p.id === pg.id);
           let r;
           if (isApp) {
             const url = appUrlFor(s, pg, i, appBase);
@@ -1361,20 +1425,31 @@ function createApp(o = {}) {
             catch (e) { if (protoShots[sid] !== ps) return; slot[pg.id] = { none: true, error: clip(redact(e && e.message), 160) }; continue; }
             if (r && typeof r.url === 'string') r.url = url;
           } else {
-            if (!findVersion(s, hash)) break;
+            if (!findVersion(s, hash)) { ps.want.delete(job); ps.wantPages.delete(job); break; }
             const url = st.url + ver.hash + '/' + pg.id + '.html';
             try { r = await doCapture({ url, selectors, auth: { origin: new URL(st.url).origin, header: onizleme.PREVIEW_KEY_HEADER, key: st.key }, blockPorts: [server.address().port], width: vp.width, height: vp.height, dpr, ...(checkLayerLocks ? { checkLayerLocks } : {}) }); }
-            catch (e) { if (!findVersion(s, hash)) break; throw e; }
+            catch (e) { if (!findVersion(s, hash)) { ps.want.delete(job); ps.wantPages.delete(job); break; } throw e; }
           }
           if (closed || protoShots[sid] !== ps || ps.dkey !== dk) return; // kapandi ya da yakalarken kararlar degisti
-          if (isApp && appBase !== (s.previewUrl || '')) break; // yakalarken onizleme adresi degisti
+          if (isApp && appBase !== (s.previewUrl || '')) { ps.want.delete(job); ps.wantPages.delete(job); break; } // yakalarken onizleme adresi degisti
           slot[pg.id] = { png: r.png, boxes: r.boxes || {}, elements: Array.isArray(r.elements) ? r.elements : [],
-            width: r.width, height: r.height, title: r.title, styles: r.styles, lockOverrides: r.lockOverrides, at: new Date().toISOString() };
+            width: r.width, height: r.height, pixelWidth: r.pixelWidth, pixelHeight: r.pixelHeight, dpr: r.dpr || dpr,
+            title: r.title, styles: r.styles, lockOverrides: r.lockOverrides, at: new Date().toISOString(), usedAt: Date.now() };
+          capturedCount++;
+          evictProtoMemory(sid, job, attempted);
+          // Kuyrukta yeni oncelikli bir is eklendiyse ona gec (or. kullanici zoom/cihaz degistirdi).
+          const headJob = ps.want.values().next().value;
+          if (headJob && headJob !== job) break;
         }
         runtimeNoBrowser = false;
-        addEvent(sid, isApp ? 'fidelity_captured' : 'prototype_captured', { viewport: vp.key, pages: ver.pages.length, revision: s.revision, version: ver.hash.slice(0, 12) });
+        if (capturedCount > 0) {
+          addEvent(sid, isApp ? 'fidelity_captured' : 'prototype_captured', { viewport: vp.key, pages: capturedCount, revision: s.revision, version: ver.hash.slice(0, 12) });
+        }
+        currentJob = null;
       }
     } catch (e) {
+      // Hata alan zehirli isi kuyruktan cikar ki sonraki istekler takilmasin.
+      if (currentJob) { ps.want.delete(currentJob); ps.wantPages.delete(currentJob); }
       ps.error = clip(redact(e && e.message), 200);
       ps.errorCode = e && e.code === 'NO_BROWSER' ? 'NO_BROWSER' : null;
       if (ps.errorCode === 'NO_BROWSER') runtimeNoBrowser = true;
@@ -1386,20 +1461,32 @@ function createApp(o = {}) {
   const PROTO_KEEP = 6; // goruntuleri bellekte tutulan en son oturum sayisi (her biri sayfa x boyut tam boy PNG)
   // Hata varsa kendiliginden yeniden denenmez (arayuz hatayi gorebilsin, her sorgu yeni tarayici acmasin); retry ile denenir.
   const PROTO_JOBS = 12; // oturum basina bellekte tutulan surum x boyut goruntu kumesi
-  function want(s, job, pages, retry) {
+  function want(s, job, pages, retry, pageIds = null) {
     if (closed) return;
     const ps = psOf(s);
     if (ps.error && !retry) return;
     if (job.startsWith('app|')) {
       // Uygulama goruntusu son yazmaya baglidir: ayni surum x boyut icin eski yazma nesillerini kuyruktan ve bellekten at.
       const pre = job.split('|').slice(0, 3).join('|') + '|';
-      for (const k of [...ps.want]) if (k !== job && k.startsWith(pre)) ps.want.delete(k);
+      for (const k of [...ps.want]) if (k !== job && k.startsWith(pre)) { ps.want.delete(k); ps.wantPages.delete(k); }
       for (const k of Object.keys(ps.shots)) if (k !== job && k.startsWith(pre)) delete ps.shots[k];
     }
     const keys = Object.keys(ps.shots); // ekleme sirasi = yaslilik
     for (let i = 0; keys.length - i > PROTO_JOBS; i++) if (keys[i] !== job && !ps.want.has(keys[i])) delete ps.shots[keys[i]];
     const slot = ps.shots[job] || {};
-    if (pages.some((pg) => !slot[pg.id])) { ps.want.add(job); if (!ps.busy) { ps.error = null; void runProto(s.id); } }
+    const targetIds = Array.isArray(pageIds) && pageIds.length ? pageIds : pages.map((pg) => pg.id);
+    const missing = targetIds.filter((id) => !slot[id]);
+    if (missing.length) {
+      // Yeni istenen gorunur sayfalar kuyrugun basina alinsin; onceki bekleyen sayfalar arkada korunur.
+      const prev = ps.wantPages.get(job);
+      const merged = Array.isArray(prev) && prev.length
+        ? [...new Set([...targetIds, ...prev.filter((id) => !slot[id])])]
+        : targetIds;
+      ps.wantPages.set(job, merged);
+      const rest = [...ps.want].filter((k) => k !== job);
+      ps.want = new Set([job, ...rest]);
+      if (!ps.busy) { ps.error = null; void runProto(s.id); }
+    }
   }
   function prototypeError(e) {
     if (e.code === 'LAYER_INVALID') return [400, { error: e.message }];
@@ -1827,10 +1914,18 @@ function createApp(o = {}) {
         if (!ver.pages.some((pg) => pg.id === mt[3])) return [404, { error: 'sayfa yok' }];
         const shot = pick(isFid ? appJob : designJob)[mt[3]];
         if (!shot || shot.none) return [404, { error: 'goruntu yok' }];
+        shot.usedAt = Date.now();
         if (mt[4] === 'elements') return [200, { at: shot.at, elements: shot.elements || [] }];
         res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }); res.end(shot.png); return null;
       }
-      if (!isFid) { want(s, designJob, ver.pages, retry); return [200, protoView(s, vp, ver, dpr)]; }
+      const rawPagesParam = url.searchParams.get('pages');
+      let reqPageIds = null;
+      if (!isFid && rawPagesParam) {
+        const validSet = new Set(ver.pages.map((pg) => pg.id));
+        const parsed = [...new Set(rawPagesParam.split(',').map((x) => x.trim()).filter((id) => validSet.has(id)))].slice(0, 24);
+        if (parsed.length) reqPageIds = parsed;
+      }
+      if (!isFid) { want(s, designJob, ver.pages, retry, reqPageIds); return [200, protoView(s, vp, ver, dpr, reqPageIds)]; }
       // Sadakat: onaylanan tasarimin VE uygulamanin ayni boyuttaki goruntuleri.
       if ((!s.previewUrl || (s.previewAuto && !staticServers.has(s.id))) && findStaticRoot(s)) {
         ensureStaticPreview(s).then((u) => { if (u) want(s, 'app|' + ver.hash + '|' + vpTag + '|' + lastWriteSeq(s.id) + '|' + u, ver.pages, false); });

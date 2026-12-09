@@ -179,7 +179,7 @@ test('Sprint 13 · Mamatlar Bahçe stüdyosunda sahne, odak ve mobil araçlar (g
       await size(1440, 900);
       await click('#design-artboard-btn');
       await until("!$('artboard-view').hidden && document.querySelectorAll('.artboard-card').length === 3");
-      await click('#design-artboard-btn');
+      await click('#sv-screen');
       await click('#design-resp-pair');
       await until("!$('design-resp-mobile').hidden && $('design-resp-mobile-image').naturalWidth === 390");
       await click('#design-resp-pair');
@@ -215,7 +215,8 @@ test('Sprint 13 · Mamatlar Bahçe stüdyosunda sahne, odak ve mobil araçlar (g
       }
       await click('#design-artboard-btn');
       await until("!$('artboard-view').hidden");
-      await click('#design-artboard-btn');
+      await click('#sv-screen');
+      await until("$('artboard-view').hidden && !$('note-mode').disabled");
       await click('#note-mode');
       assert.equal(await pressed('note-mode'), 'true');
       await click('#note-mode');

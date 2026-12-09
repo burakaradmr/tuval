@@ -380,24 +380,34 @@ function deleteRequirement(project, reqId) {
 
 function sanitizeCanvasLayout(input, existing) {
   const base = existing && typeof existing === 'object'
-    ? { viewport: { ...(existing.viewport || { x: 0, y: 0, scale: 1 }) }, frames: { ...(existing.frames || {}) } }
+    ? {
+      ...(existing.schemaVersion ? { schemaVersion: existing.schemaVersion } : {}),
+      viewport: { ...(existing.viewport || { x: 0, y: 0, scale: 1 }) },
+      frames: { ...(existing.frames || {}) },
+    }
     : { viewport: { x: 0, y: 0, scale: 1 }, frames: {} };
   if (!input || typeof input !== 'object' || Array.isArray(input)) return { error: 'layout nesne olmali' };
   const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+  if (input.schemaVersion !== undefined) {
+    if (!Number.isInteger(input.schemaVersion) || input.schemaVersion < 1 || input.schemaVersion > 10) {
+      return { error: 'schemaVersion 1-10 arasi tam sayi olmali' };
+    }
+    base.schemaVersion = input.schemaVersion;
+  }
   if (input.viewport !== undefined) {
     if (!input.viewport || typeof input.viewport !== 'object' || Array.isArray(input.viewport)) return { error: 'viewport nesne olmali' };
     const { x, y, scale } = input.viewport;
     if (x !== undefined) {
       if (!Number.isFinite(x)) return { error: 'viewport.x sayi olmali' };
-      base.viewport.x = Math.round(clamp(x, -20000, 20000));
+      base.viewport.x = Math.round(clamp(x, -50000, 50000));
     }
     if (y !== undefined) {
       if (!Number.isFinite(y)) return { error: 'viewport.y sayi olmali' };
-      base.viewport.y = Math.round(clamp(y, -20000, 20000));
+      base.viewport.y = Math.round(clamp(y, -50000, 50000));
     }
     if (scale !== undefined) {
       if (!Number.isFinite(scale)) return { error: 'viewport.scale sayi olmali' };
-      base.viewport.scale = Math.round(clamp(scale, 0.2, 2.5) * 1000) / 1000;
+      base.viewport.scale = Math.round(clamp(scale, 0.1, 2.5) * 1000) / 1000;
     }
   }
   if (input.frames !== undefined) {
@@ -410,7 +420,7 @@ function sanitizeCanvasLayout(input, existing) {
       if (val === null) { delete nextFrames[key]; continue; }
       if (!val || typeof val !== 'object' || Array.isArray(val)) return { error: 'cerceve nesne olmali: ' + key };
       if (!Number.isFinite(val.x) || !Number.isFinite(val.y)) return { error: 'cerceve x/y sayi olmali: ' + key };
-      const frame = { x: Math.round(clamp(val.x, -20000, 20000)), y: Math.round(clamp(val.y, -20000, 20000)) };
+      const frame = { x: Math.round(clamp(val.x, -50000, 50000)), y: Math.round(clamp(val.y, -50000, 50000)) };
       if (typeof val.group === 'string' && val.group.trim()) frame.group = clip(val.group.trim(), 40);
       nextFrames[key] = frame;
     }

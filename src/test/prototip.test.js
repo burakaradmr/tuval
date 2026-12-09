@@ -38,7 +38,7 @@ const until = async (fn, ms = 8000) => { const end = Date.now() + ms; for (;;) {
 test('dogrulama: sinirlar ve sayfa kimligi', () => {
   assert.equal(prototip.validate(undefined), null);
   assert.equal(prototip.validate(proto()), null);
-  assert.match(prototip.validate({ pages: [] }), /1-12/);
+  assert.match(prototip.validate({ pages: [] }), /1-24/);
   assert.match(prototip.validate({ pages: [{ id: '../x', title: 'a', html: 'b' }] }), /id gecersiz/);
   assert.match(prototip.validate({ pages: [{ id: 'a', title: 'a', html: 'b' }, { id: 'a', title: 'c', html: 'd' }] }), /tekrar/);
   assert.match(prototip.validate({ pages: [{ id: 'a', title: '', html: 'b' }] }), /baslig/);
