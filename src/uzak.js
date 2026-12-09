@@ -1,10 +1,10 @@
 'use strict';
-// Guvenli SSH port yonlendirme ve istege bagli (opt-in, varsayilan KAPALI) Tailscale uzak erisim yardimcilari.
+// Guvenli SSH port yonlendirme ve Tailscale uzak erisim yardimcilari.
 // GUVENLIK KURALLARI:
-// - Tailscale erisimi varsayilan olarak KAPALIDIR.
+// - Tailscale aktifse otomatik algilanir; --no-tailscale veya TUVAL_TAILSCALE=0 ile kapatilabilir.
 // - Tailscale yapilandirmasina (tailscale serve/funnel/up/set) ASLA mudahale edilmez; yalniz salt-okunur status okunur.
 // - Servis 0.0.0.0'a ASLA acilmaz; Tailscale acildiginda yalniz dogrulanmis 100.64.0.0/10 Tailscale arayuz IP'si dinlenir.
-// - Bootstrap anahtarlari disk veya log dosyalarina ASLA yazilmaz.
+// - Bootstrap anahtarlari disk veya log dosyalarina ASLA yazilmaz ve ajanlara ASLA verilmez.
 const os = require('node:os');
 const { execFileSync } = require('node:child_process');
 const { detectEnvironment } = require('./ortam');
@@ -194,10 +194,81 @@ function formatAccessInstructions(links, opts = {}) {
   return lines.join('\n');
 }
 
+function resolveTailscaleMode(opts = {}) {
+  const flags = opts.flags;
+  const env = opts.env || process.env;
+  const hasFlag = (f) => Boolean(flags && (typeof flags.has === 'function' ? flags.has(f) : Array.isArray(flags) && flags.includes(f)));
+  // Acik CLI bayraklari ortam degiskenine onceliklidir; iki bayrak cakisirsa --no-tailscale kazanir (fail-safe).
+  if (hasFlag('--no-tailscale')) return 'off';
+  if (hasFlag('--tailscale')) return 'on';
+  const rawEnv = typeof env.TUVAL_TAILSCALE === 'string' ? env.TUVAL_TAILSCALE.trim().toLowerCase() : '';
+  if (rawEnv === '0' || rawEnv === 'false' || rawEnv === 'off' || rawEnv === 'no') {
+    return 'off';
+  }
+  if (rawEnv === '1' || rawEnv === 'true' || rawEnv === 'on' || rawEnv === 'yes') {
+    return 'on';
+  }
+  return 'auto';
+}
+
+function resolveTailscalePreference(opts = {}) {
+  const mode = resolveTailscaleMode(opts);
+  if (mode === 'off') {
+    return { enabled: false, mode, info: null };
+  }
+  const detect = opts.detectTailscale || detectTailscale;
+  const info = detect(opts.detectOpts);
+  if (mode === 'on') {
+    return { enabled: true, mode, info };
+  }
+  return { enabled: Boolean(info && info.available), mode, info };
+}
+
+// Ajanlara ve sohbet ekranina guvenle verilebilen, tek kullanimlik bootstrap sirri ICERMEYEN erisim adresleri.
+function buildPublicAccessInfo(opts = {}) {
+  const port = Number(opts.port) || 7788;
+  const ts = opts.tailscale && typeof opts.tailscale === 'object' ? opts.tailscale : null;
+  const tailscaleEnabled = Boolean(ts && ts.enabled && isTailscaleIpv4(ts.ip));
+  const tailscaleIp = tailscaleEnabled ? ts.ip : null;
+  const tailscaleMagicDns = tailscaleEnabled && ts.magicDns && isValidDnsName(ts.magicDns) ? ts.magicDns.toLowerCase() : null;
+  const localUrl = `http://127.0.0.1:${port}/`;
+  const tailscaleIpUrl = tailscaleIp ? `http://${tailscaleIp}:${port}/` : null;
+  const tailscaleDnsUrl = tailscaleMagicDns ? `http://${tailscaleMagicDns}:${port}/` : null;
+  const preferredUrl = tailscaleIpUrl || tailscaleDnsUrl || localUrl;
+  return {
+    port,
+    localUrl,
+    tailscaleEnabled,
+    tailscaleIp,
+    tailscaleMagicDns,
+    tailscaleIpUrl,
+    tailscaleDnsUrl,
+    preferredUrl,
+  };
+}
+
+function formatAgentAccessLines(access) {
+  if (!access || typeof access !== 'object') return [];
+  const lines = ['Tuval onay baglantisi:'];
+  if (access.tailscaleEnabled && (access.tailscaleIpUrl || access.tailscaleDnsUrl)) {
+    if (access.tailscaleIpUrl) lines.push(`  - Tailscale (telefon / uzak cihaz): ${access.tailscaleIpUrl}`);
+    if (access.tailscaleDnsUrl) lines.push(`  - Tailscale MagicDNS: ${access.tailscaleDnsUrl}`);
+    if (access.localUrl) lines.push(`  - Yerel: ${access.localUrl}`);
+  } else if (access.localUrl) {
+    lines.push(`  - Yerel: ${access.localUrl}`);
+  }
+  lines.push('  (Kullanici notu — ajan `tuval url` komutunu ASLA calistirmaz: yeni bir tarayici/sekmede ilk kez aciyorsaniz guvenlik geregi tek kullanimlik oturum linki icin kendi terminalinizde `tuval url` calistirin; onay anahtari ajana verilmez.)');
+  return lines;
+}
+
 module.exports = {
   isTailscaleIpv4,
   isValidDnsName,
   detectTailscale,
+  resolveTailscaleMode,
+  resolveTailscalePreference,
+  buildPublicAccessInfo,
+  formatAgentAccessLines,
   resolveSshTarget,
   buildSshTunnelCommand,
   buildRemoteAccessLinks,

@@ -775,7 +775,7 @@ function createApp(o = {}) {
       s.consecWaitTimeouts = 0; // kullanicinin yeni mesaji
       addEvent(s.id, 'prompt_submit', { prompt: clip(redact(b.prompt || ''), 200) });
       save();
-      return [200, { ok: true, phase: phase(s) }];
+      return [200, { ok: true, phase: phase(s), access: accessInfo() }];
     },
     'POST /api/plan': (b) => {
       if (!ID_RE.test(b.session_id || '')) return [400, { error: 'session_id gecersiz' }];
@@ -807,7 +807,7 @@ function createApp(o = {}) {
       if (s.planSubmitted && !protoChanged && (s.planHash === hash || (layerPlanHash && s.layerPlanHash === layerPlanHash))) {
         if (s.previewUrl && !hasBefore(s)) schedulePreview(s.id, 'before', 0);
         save();
-        return [200, { ok: true, duplicate: true, preview_error: previewError, rejected: s.status === 'rejected', revision: s.revision, phase: phase(s), hook_warning: hookWarning, lockedRejected }];
+        return [200, { ok: true, duplicate: true, preview_error: previewError, rejected: s.status === 'rejected', revision: s.revision, phase: phase(s), hook_warning: hookWarning, lockedRejected, access: accessInfo() }];
       }
       let bumped = false;
       const bump = () => { if (!bumped) { s.revision++; s.status = 'pending'; bumped = true; } };
@@ -893,7 +893,7 @@ function createApp(o = {}) {
       if (protoChanged) finishPrototype(s);
       flush(s.id);
       if (s.previewUrl && !hasBefore(s)) schedulePreview(s.id, 'before', 0);
-      return [200, { ok: true, revision: s.revision, phase: phase(s), conflicts, lockedRejected, preview_error: previewError, hook_warning: hookWarning, decisions: decisionsOf(s.id).map((d) => ({ id: d.id, targetId: d.targetId, version: d.version })) }];
+      return [200, { ok: true, revision: s.revision, phase: phase(s), conflicts, lockedRejected, preview_error: previewError, hook_warning: hookWarning, access: accessInfo(), decisions: decisionsOf(s.id).map((d) => ({ id: d.id, targetId: d.targetId, version: d.version })) }];
     },
     'POST /api/gate': (b, req, res) => {
       if (!ID_RE.test(b.session_id || '')) return [400, { error: 'session_id gecersiz' }];
@@ -1852,6 +1852,13 @@ function createApp(o = {}) {
       ? { enabled: true, ip: activeTailscale.ip, magicDns: activeTailscale.magicDns || null }
       : { enabled: false, ip: null, magicDns: null };
   }
+  function accessInfo() {
+    const addr = server.address();
+    return uzak.buildPublicAccessInfo({
+      port: addr ? addr.port : (Number(process.env.TUVAL_PORT) || 7788),
+      tailscale: tailscaleInfo(),
+    });
+  }
   function isAllowedHostName(hostname) {
     if (hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]') return true;
     if (activeTailscale) {
@@ -1953,7 +1960,7 @@ function createApp(o = {}) {
   }
 
   const appObj = {
-    server, token: tok, uiToken: uiTok, dir, model: () => model, getSetupUrl, tailscaleInfo, browserInfo, settings: { strictBash },
+    server, token: tok, uiToken: uiTok, dir, model: () => model, getSetupUrl, tailscaleInfo, accessInfo, browserInfo, settings: { strictBash },
     // Hata (EADDRINUSE vb.) Promise'i reddeder; eskiden reddetmedigi icin dolu portta surec yakalanmamis
     // 'error' olayiyla cokuyordu ve cli.js'teki dostca mesaj hic calismiyordu (Gemini bulgusu, dogrulandi).
     listen: async (port = 7788, host = '127.0.0.1') => {
@@ -2038,10 +2045,13 @@ if (require.main === module) {
   };
 
   const port = Number(process.env.TUVAL_PORT) || 7788;
-  const wantTailscale = process.env.TUVAL_TAILSCALE === '1';
+  const tsPref = isDaemon
+    ? { enabled: process.env.TUVAL_TAILSCALE === '1', mode: process.env.TUVAL_TAILSCALE === '1' ? 'on' : 'off' }
+    : uzak.resolveTailscalePreference({ env: process.env });
+  const wantTailscale = tsPref.enabled;
   const app = createApp({
     maxWaitMs: Number(process.env.TUVAL_MAX_WAIT_MS) || undefined,
-    tailscale: wantTailscale,
+    tailscale: wantTailscale ? (tsPref.info && tsPref.info.available ? tsPref.info : true) : false,
     controlSocket: true,
   });
   onizleme.setProfileBase(app.dir); // gercek servis: onizleme profili kafesin yazamadigi veri klasorunde
@@ -2054,7 +2064,18 @@ if (require.main === module) {
     notifyReady({ ok: true, pid: process.pid, port: p, tailscale: ts });
     // GUVENLIK: Bootstrap anahtari YALNIZ etkilesimli kullanici terminalinde yazdirilir; loglara/daemon ciktisina ASLA yazilmaz.
     if (process.stdout.isTTY && !isDaemon) {
-      console.log(`Tarayicida ac (tek kullanim, 5 dakika): ${app.getSetupUrl()}`);
+      const setupUrl = app.getSetupUrl();
+      if (ts.enabled) {
+        const links = uzak.buildRemoteAccessLinks({
+          port: p,
+          setupUrl,
+          tailscaleEnabled: true,
+          tailscaleInfo: { available: true, ip: ts.ip, magicDns: ts.magicDns },
+        });
+        console.log(uzak.formatAccessInstructions(links));
+      } else {
+        console.log(`Tarayicida ac (tek kullanim, 5 dakika): ${setupUrl}`);
+      }
     } else {
       console.log('Kurulum baglantisi loglara yazilmadi. Yeni tek kullanimlik baglanti icin: tuval url');
     }

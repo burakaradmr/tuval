@@ -406,7 +406,7 @@ function agyContextSuffix(sid) {
     `Antigravity (agy) arac kurallari (conversationId: ${session}):`,
     '- Salt-okunur araclar (read_file, view_file, grep_search, find_by_name, list_dir, list_resources, read_resource) kapi disidir.',
     '- Yazma ve komut araclari (write_file, edit_file, multi_replace_file_content, run_command, call_mcp_tool) kullanici onayina kadar KAPALIDIR.',
-    `- Plani gondermek icin call_mcp_tool aracini ServerName: "tuval_tuval" (tuval init --agy ile kurulan eklenti; genel mcp_config kaydinda "tuval"), ToolName: "tuval_plan", Arguments: { session_id: "${session}", ... } ile cagir (veya onay beklerken ToolName: "tuval_bekle").`,
+    `- Plani gondermek icin call_mcp_tool aracini ServerName: "tuval_tuval" (tuval init --agy ile kurulan eklenti; genel mcp_config kaydinda "tuval"), ToolName: "tuval_plan", Arguments: { session_id: "${session}", ... } ile cagir. tuval_plan onay baglantisini (varsa Tailscale adresini) hemen dondurur; ONCE bu baglantiyi kullaniciya sohbet ekraninda yaz, ARDINDAN hemen ToolName: "tuval_bekle" ile onayi bekle.`,
   ].join('\n');
 }
 

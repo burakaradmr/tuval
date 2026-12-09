@@ -1326,7 +1326,7 @@ function refresh() {
   const p = (async () => {
     try {
       const { res, data } = await request('/api/state');
-      if (res.status === 401) throw authError('Yetki reddedildi (401) — sunucu yeniden başlamış olabilir.');
+      if (res.status === 401) throw authError('Oturum yetkisi yok (401). Güvenlik gereği tek kullanımlık onay bağlantısı ajana verilmez — terminalde "tuval url" çalıştırıp verilen bağlantıyı bu tarayıcıda açın.');
       if (!res.ok) throw new Error('Sunucu hatası (HTTP ' + res.status + ')');
       if (!data || !Array.isArray(data.sessions)) throw new Error('Beklenmeyen yanıt biçimi');
       state = data;

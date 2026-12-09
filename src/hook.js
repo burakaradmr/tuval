@@ -6,6 +6,14 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { redact, request, baseUrl, dataDir, patchParse } = require('./common');
+// Yardimci uzak erisim bicimleyicisi tembel yuklenir (B1 ilkesi): yuklenemezse kapi yine calisir (fail-closed).
+let uzakMod;
+function formatAccess(access) {
+  if (uzakMod === undefined) {
+    try { uzakMod = require('./uzak'); } catch { uzakMod = null; }
+  }
+  return uzakMod && typeof uzakMod.formatAgentAccessLines === 'function' ? uzakMod.formatAgentAccessLines(access) : [];
+}
 // Tasarim taslagi modulu TEMBEL yuklenir (S9 canli bulgusu B1): eksik/bozuk bir yardimci modul kapinin kendisini
 // oldurmemeli. Yuklenemezse taslak muafiyeti yoktur (yazma normal kapiya gider: fail-closed), taslak talimati verilmez.
 let prototipMod;
@@ -492,13 +500,16 @@ function shellQuote(s) {
 }
 
 const EKLENTI = process.argv.includes('--eklenti');
-function pluginInstructions(sid) {
+function pluginInstructions(sid, access) {
   const session = validSid(sid) ? sid : '<oturum-kimligi>';
+  const accessLines = formatAccess(access);
   return [
     'TUVAL karar kapisi bu oturumda etkin.',
     `Oturum kimligi: ${session}`,
+    ...accessLines,
     'Kod yazmadan once tuval-plan skill\'ini oku ve plani tuval_plan araciyla (session_id yukaridaki kimlik) kullanici onayina gonder. Onaya kadar yazma ve komut araclari kapali; Read/Grep/Glob serbest.',
-    'Onay beklenirken turu bitirme: arac "henuz onay yok" derse tuval_bekle ile ayni session_id ile beklemeyi surdur.',
+    'ONAY BAGLANTISINI SUN: tuval_plan plani gonderip onay baglantisini (varsa Tailscale adresini) hemen dondurur. Once kullaniciya sohbet ekraninda bu baglantiyi kisa ve net bicimde yaz (Tailscale varsa telefon/uzak erisim adresini one cikar, yalniz localhost yazma), hemen ardindan ayni turda tuval_bekle aracini ayni session_id ile cagirarak onayi bekle.',
+    'Onay beklenirken turu bitirme: tuval_bekle "henuz onay yok" derse tekrar tekrar "onay bekliyorum" yazmadan ayni session_id ile tuval_bekle cagrisini surdur.',
   ].join('\n');
 }
 
@@ -535,15 +546,17 @@ function designInstructions(draft) {
   ].join('\n');
 }
 
-function planInstructions(sid, cwd) {
+function planInstructions(sid, cwd, access) {
   const script = path.join(__dirname, 'plan.js').replace(/\\/g, '/');
   const dir = String(cwd || process.cwd()).replace(/\\/g, '/');
   const session = validSid(sid) ? sid : '<oturum-kimligi>';
+  const accessLines = formatAccess(access);
   return [
     'TUVAL karar kapisi bu oturumda etkin.',
     `Oturum kimligi: ${session}`,
+    ...accessLines,
     'Kod yazmadan ONCE yapilandirilmis plani Tuval\'a gonder; kullanici onaylayana kadar Write/Edit/MultiEdit/NotebookEdit/Bash/PowerShell ve MCP yazma araclari kapalidir.',
-    'ONEMLI AKIS: plan komutu kullanicinin Tuval\'daki onayini BEKLER ve onayli kararlari cikti olarak verir. Kullanici kararlari degistirmis olabilir; kodu YALNIZ o ciktidaki kararlara gore yaz.',
+    'ONEMLI AKIS: plan komutu kullanicinin Tuval\'daki onayini BEKLER ve onayli kararlari cikti olarak verir. Plan gondermeden once veya gonderim sonrasi kullaniciya yukaridaki Tuval onay baglantisini (varsa Tailscale adresini) paylas. Kullanici kararlari degistirmis olabilir; kodu YALNIZ o ciktidaki kararlara gore yaz.',
     'Plani gonderdikten sonra turu BITIRME ve kullaniciya "onay bekliyorum" yazip durma; onay ciktisi gelmeden kod hazirlama. Cikti "Henuz onay yok" derse verilen --wait komutunu calistirarak beklemeyi surdur.',
     'Plan ogeleri kullanicinin degistirebilecegi somut davranis kararlari olsun; her ogede tek davranis, 6-16 oge. Yalniz arayuz degil: ekranlar, bilesenler, ozellikler, veri, API, kurallar.',
     'TUVAL CIZIMI: kullanici plani metin listesi olarak degil, CIZILMIS TASLAK olarak gorur ve ogeye tiklayip degistirir. Bu yuzden her arayuz ogesine cizim ipuclari ekle:',
@@ -566,6 +579,7 @@ async function handlePrompt(p) {
   const sid = p.session_id;
   let ok = false;
   let warning = '';
+  let access = null;
   if (!validSid(sid)) {
     warning = 'TUVAL: Hook girdisinde gecerli session_id yok; oturum kaydedilemedi.';
   } else {
@@ -577,6 +591,7 @@ async function handlePrompt(p) {
         prompt: clip(String(p.prompt || ''), 2000),
       }, { timeoutMs: 20000 });
       ok = !!(r && r.status === 200 && r.json && r.json.ok);
+      if (ok && r.json.access && typeof r.json.access === 'object') access = r.json.access;
       if (!ok) warning = `TUVAL: Servis oturumu kaydedemedi (HTTP ${r && r.status}). Plan gonderimi basarisiz olabilir.`;
     } catch (e) {
       warning = `TUVAL: Servise ulasilamadi (${baseUrl()}); oturum kaydedilemedi. Plan gonderimi basarisiz olabilir. (${e && e.message})`;
@@ -584,7 +599,7 @@ async function handlePrompt(p) {
   }
   let draft = '';
   if (!CODEX && validSid(sid) && prototip()) { try { draft = prototip().ensureDraftDir(dataDir(), sid).replace(/\\/g, '/'); } catch { /* tasarim taslagi istege bagli */ } }
-  const ctx = [warning, (EKLENTI || CODEX) ? pluginInstructions(sid) : planInstructions(sid, p.cwd), CODEX ? designInstructionsCodex() : (draft ? designInstructions(draft) : '')].filter(Boolean).join('\n');
+  const ctx = [warning, (EKLENTI || CODEX) ? pluginInstructions(sid, access) : planInstructions(sid, p.cwd, access), CODEX ? designInstructionsCodex() : (draft ? designInstructions(draft) : '')].filter(Boolean).join('\n');
   out({
     hookSpecificOutput: {
       hookEventName: 'UserPromptSubmit',

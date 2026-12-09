@@ -10,8 +10,8 @@ Bu projede Tuval etkin. Kullanıcı senin planını tarayıcıda **çizilmiş bi
 ## Akış
 
 1. **Önce oku.** Değişecek kodu Read/Grep/Glob ile incele; plana gerçek dosya yollarını yaz. Var olan dosyaları düzenleyeceksen onları da plana koy.
-2. **Planı gönder:** `tuval_plan` aracını çağır. `session_id`, oturum bağlamındaki "Oturum kimligi" değeridir.
-3. **Bekle.** Araç kullanıcının onayını bekler. "Henüz onay yok" derse **turu bitirme**, aynı `session_id` ile `tuval_bekle` aracını çağır. Kullanıcıya "onay bekliyorum" yazıp durma.
+2. **Planı gönder:** `tuval_plan` aracını çağır. `session_id`, oturum bağlamındaki "Oturum kimligi" değeridir. Araç planı gönderip Tuval onay bağlantısını (Tailscale aktifse telefon/uzak cihaz adresini, yoksa yerel adresi) hemen döndürür.
+3. **Bağlantıyı sun, sonra bekle:** `tuval_plan` döndükten hemen sonra sohbet ekranında kullanıcıya dönen Tuval onay bağlantısını kısa ve net biçimde yaz (Tailscale bağlantısı varsa onu öne çıkar; yalnızca localhost yazma; yeni sekme/cihaz için gerekirse terminalde `tuval url` çalıştırılabileceğini tek satırla belirt). Hemen ardından **aynı turda** `tuval_bekle` aracını aynı `session_id` ile çağırarak onayı bekle. `tuval_bekle` "henüz onay yok" derse **turu bitirme** ve tekrar tekrar "onay bekliyorum" yazmadan `tuval_bekle` ile beklemeyi sürdür.
 4. **Kararları uygula.** Onay gelince araç bağlayıcı kararları döndürür. "KULLANICI DEGISTIRDI" işaretli kararlar senin ilk önerinin yerine geçer; kodu **yalnız** bu kararlara göre yaz, kendi önerine dönme. Bir karar belirsizse yorumunu sonda kullanıcıya açıkça söyle.
 5. **Ret** gelirse kod yazma; kullanıcıya ne istediğini sor.
 

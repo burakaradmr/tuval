@@ -36,10 +36,11 @@ const itemSchema = {
 const TOOLS = [
   {
     name: 'tuval_plan',
-    description: 'Kod yazmadan once plani Tuval kullanicisina gonder ve onayini bekle. Yalniz kullanici onaylar. Bekliyorsa tuval_bekle ile devam et.',
+    description: 'Kod yazmadan once plani Tuval kullanicisina gonderir ve onay baglantisini (Tailscale/yerel) hemen dondurur. Once baglantiyi sohbet ekraninda kullaniciya yaz, ardindan tuval_bekle ile onayi bekle. Yalniz kullanici onaylar.',
     inputSchema: { type: 'object', additionalProperties: true, required: ['session_id', 'items'], properties: {
       session_id: sessionSchema, summary: { type: 'string' },
-      preview_url: { type: 'string', description: 'Varsa: calisan uygulamanin yerel adresi (http://localhost:PORT/yol). Tuval canli goruntuyu kendisi alir.' },
+      wait: { type: 'boolean', description: 'Varsayilan false: onay baglantisini hemen dondurur ki ajan once kullaniciya baglantiyi yazip sonra tuval_bekle ile beklesin. true verilirse ayni cagrida onay beklenir.' },
+      preview_url: { type: 'string', description: 'Varsayilan bos: calisan uygulamanin yerel adresi (http://localhost:PORT/yol). Tuval canli goruntuyu kendisi alir.' },
       items: { type: 'array', minItems: 1, maxItems: 50, items: itemSchema },
       prototype: { type: 'object', additionalProperties: true, required: ['pages'], description: 'Gorunen urun icin: kod yazmadan once gercege yakin tasarim (sayfa basina HTML + ortak CSS). Betik ve dis kaynak calismaz. Plan ogelerini data-tuval="<item id>" ile isaretle.', properties: {
         css: { type: 'string', description: 'Tum sayfalarin ortak CSS\'i (renk, tipografi, yerlesim, responsive @media).' },
@@ -67,7 +68,7 @@ function toolResult(result, session) {
   let text = result.text;
   // CLI'nin 6. zaman asimindaki tur bitirme metni CLI'ye ozeldir.
   // MCP bekleyen her sonucta acikca ayni araca devam etmeyi ister.
-  if (result.status === 'pending' && (result.consecutive || 0) < 6) {
+  if (result.status === 'pending' && !result.submittedOnly && (result.consecutive || 0) < 6) {
     text = `Henuz onay yok (revizyon ${result.revision}). Kod YAZMA; tuval_bekle aracini ayni session_id ile cagir, turu bitirme. session_id: ${session}`;
   }
   if (result.status === 'error') text = safeError(text) + '\nKod yazma. Onay alinamadi.';
@@ -105,6 +106,8 @@ function schemaError(value, schema, label) {
     if (schema.minLength && !value.trim()) return label + ': bos olamaz';
     if (schema.pattern && !new RegExp(schema.pattern).test(value)) return label + ': bicimi gecersiz';
     if (schema.enum && !schema.enum.includes(value)) return label + ': degeri gecersiz';
+  } else if (schema.type === 'boolean') {
+    if (typeof value !== 'boolean') return label + ': boolean olmali';
   }
   return null;
 }
@@ -119,8 +122,17 @@ async function callTool(params, signal) {
   if (tool.name === 'tuval_plan') {
     submitted = await submitPlan({ session: args.session_id, cwd, plan: { summary: args.summary, items: args.items, preview_url: args.preview_url, prototype: args.prototype } });
     if (submitted.status === 'error') return toolResult(submitted, args.session_id);
+    if (args.wait !== true && submitted.status === 'pending' && submitted.phase !== 'approved') {
+      const nextStep = `SIMDI ONCE kullaniciya sohbet ekraninda yukaridaki Tuval onay baglantisini kisa ve net bicimde yaz (Tailscale adresi varsa telefon/uzak erisim icin onu one cikar). ` +
+        `ARDINDAN ayni turda hemen tuval_bekle aracini ayni session_id ile cagirarak onayi bekle. Kod YAZMA ve turu bitirme. session_id: ${args.session_id}`;
+      return toolResult({
+        ...submitted,
+        submittedOnly: true,
+        text: [submitted.text, nextStep].filter(Boolean).join('\n'),
+      }, args.session_id);
+    }
   }
-  const waited = await waitForApproval({ session: args.session_id, waitMs: WAIT_MS, signal });
+  const waited = await waitForApproval({ session: args.session_id, waitMs: submitted && (submitted.phase === 'approved' || submitted.status === 'rejected') ? 0 : WAIT_MS, signal });
   const notices = [];
   if (submitted?.conflicts.length) {
     waited.conflicts = submitted.conflicts;
