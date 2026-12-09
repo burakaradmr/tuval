@@ -131,7 +131,7 @@ function createApp(o = {}) {
   model.projects = Object.assign(Object.create(null), model.projects);
   const migratedProjects = proje.migrateProjects(model);
   for (const prj of Object.values(model.projects)) {
-    if (prj && proje.PRJ_ID_RE.test(prj.id)) {
+    if (prj && proje.PRJ_ID_RE.test(prj.id) && typeof fs.existsSync === 'function' && fs.existsSync(dir)) {
       try { proje.ensureProjectKey(dir, prj.id); } catch { /* yok */ }
     }
   }
@@ -211,7 +211,7 @@ function createApp(o = {}) {
   function ensureSession(sid, cwd) {
     if (!model.sessions[sid]) {
       const prj = proje.ensureProject(model, cwd);
-      try { proje.ensureProjectKey(dir, prj.id); } catch { /* yok */ }
+      if (typeof fs.existsSync === 'function' && fs.existsSync(dir)) { try { proje.ensureProjectKey(dir, prj.id); } catch { /* yok */ } }
       model.sessions[sid] = {
         id: sid, projectId: prj.id, agent: 'claude-code', cwd: cwd ? clip(redact(cwd), 300) : null,
         // Oturum koku: ilk gorulen klasor (UserPromptSubmit). Dosya kapsami buna gore hesaplanir;
@@ -1586,7 +1586,7 @@ function createApp(o = {}) {
         name: typeof body.name === 'string' ? body.name : '',
         purpose: typeof body.purpose === 'string' ? body.purpose : '',
       });
-      try { proje.ensureProjectKey(dir, prj.id); } catch { /* yok */ }
+      if (typeof fs.existsSync === 'function' && fs.existsSync(dir)) { try { proje.ensureProjectKey(dir, prj.id); } catch { /* yok */ } }
       prj.archived = false;
       prj.updatedAt = new Date().toISOString();
       let markerCreated = false;
