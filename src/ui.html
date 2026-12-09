@@ -795,6 +795,31 @@ body.is-studio #ab-hook-info,body.is-studio #ab-note{grid-column:1/-1}
 .onboard-help code{font-family:Consolas,"Courier New",monospace;font-size:12px;background:var(--soft);border:1px solid var(--line);border-radius:5px;padding:1px 5px;color:var(--ink)}
 body.is-empty .relations,body.is-empty .draft-notice{display:none}
 body.is-empty .canvas-head,body.is-empty .canvas-caption,body.is-empty .timeline{display:none}
+.prj-bar{display:flex;align-items:center;gap:6px;min-width:0}
+.prj-select{max-width:190px;height:30px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);font:inherit;font-size:12.5px;font-weight:500}
+.prj-modal{position:fixed;inset:0;z-index:120;background:rgba(15,23,42,.38);display:flex;align-items:center;justify-content:center;padding:16px}
+.prj-modal[hidden]{display:none}
+.prj-card{width:min(740px,100%);max-height:88vh;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px 20px;box-shadow:0 18px 48px rgba(15,23,42,.18);display:grid;gap:14px}
+.prj-head{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding-bottom:10px}
+.prj-head h2{margin:0;font-size:16px;font-weight:650}
+.prj-tabs{display:flex;gap:6px;flex-wrap:wrap}
+.prj-tabs button{padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--muted);font:inherit;font-size:12.5px;font-weight:550;cursor:pointer}
+.prj-tabs button[aria-selected="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.prj-form{display:grid;gap:10px}
+.prj-form label{display:grid;gap:4px;font-size:12.5px;font-weight:550;color:var(--ink)}
+.prj-form input[type="text"],.prj-form textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit;font-size:13px}
+.prj-form .prj-check{display:flex;align-items:center;gap:8px;font-weight:500;cursor:pointer}
+.prj-list{display:grid;gap:8px}
+.prj-item{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.prj-item strong{display:block;font-size:13px}
+.prj-item small{color:var(--muted);font-size:12px;display:block;margin-top:2px}
+.prj-att-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
+.prj-att-card{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg);display:flex;flex-direction:column}
+.prj-att-card img{width:100%;height:110px;object-fit:cover;background:var(--surface);border-bottom:1px solid var(--line)}
+.prj-att-card .prj-att-meta{padding:8px;display:grid;gap:4px;font-size:12px}
+.prj-msg{font-size:12.5px;color:var(--muted);min-height:18px}
+.prj-msg.bad{color:#b91c1c}
+@media (max-width:680px){.prj-select{max-width:92px;font-size:11.5px;padding:0 4px}#project-new-btn{display:none}.prj-card{padding:14px}}
 </style>
 </head>
 <body>
@@ -821,7 +846,7 @@ body.is-empty .canvas-head,body.is-empty .canvas-caption,body.is-empty .timeline
 <div class="studio-chrome">
 <header class="topbar">
  <div class="row"><div class="row brand"><svg class="brandmark" viewBox="0 0 28 28" fill="none" aria-hidden="true"><path d="M3 10V3h22v7M14 3v22M8 25h12" stroke="currentColor" stroke-width="2.2"/></svg>tuval</div><span class="divider"></span><span class="top-note">Koddan önce, aynı sayfada.</span></div>
- <div class="row top-controls"><span class="live" id="conn-status">Bağlanılıyor…</span><div class="settings-wrap" id="settings-wrap"><button type="button" class="settings-btn" id="settings-btn" aria-expanded="false" aria-controls="settings-panel">Ayarlar</button><div class="settings-panel" id="settings-panel" role="dialog" aria-label="Ayarlar" hidden><h3>Ayarlar</h3><label class="setting-row" for="theme" style="align-items:center"><span><strong>Görünüm teması</strong><small>Varsayılan açık; tercihin hatırlanır.</small></span><select id="theme" class="theme" style="max-width:116px"><option value="light">Açık</option><option value="dark">Koyu</option><option value="system">Sistem</option></select></label><label class="setting-row" for="dev-mode" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><span><strong>Geliştirici modu</strong><small>Oturum kodlarını (ID), revizyon numaralarını ve tam dosya yollarını göster.</small></span><input type="checkbox" id="dev-mode"></label><label class="setting-row" for="lang" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);align-items:center"><span><strong>Dil / Language</strong><small>Arayüz dili</small></span><select id="lang" class="theme" style="max-width:110px"><option value="tr">Türkçe</option><option value="en">English</option></select></label></div></div></div>
+ <div class="row top-controls"><div class="prj-bar" id="prj-bar"><select id="project-select" class="prj-select" aria-label="Aktif proje" hidden></select><button type="button" class="settings-btn" id="project-ws-btn" title="Proje genel bakışı, gereksinimler ve dosya/görsel ekleri">Proje</button><button type="button" class="settings-btn" id="project-new-btn" title="Yeni proje oluştur veya mevcut klasörü bağla">+ Yeni</button></div><span class="live" id="conn-status">Bağlanılıyor…</span><div class="settings-wrap" id="settings-wrap"><button type="button" class="settings-btn" id="settings-btn" aria-expanded="false" aria-controls="settings-panel">Ayarlar</button><div class="settings-panel" id="settings-panel" role="dialog" aria-label="Ayarlar" hidden><h3>Ayarlar</h3><label class="setting-row" for="theme" style="align-items:center"><span><strong>Görünüm teması</strong><small>Varsayılan açık; tercihin hatırlanır.</small></span><select id="theme" class="theme" style="max-width:116px"><option value="light">Açık</option><option value="dark">Koyu</option><option value="system">Sistem</option></select></label><label class="setting-row" for="dev-mode" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><span><strong>Geliştirici modu</strong><small>Oturum kodlarını (ID), revizyon numaralarını ve tam dosya yollarını göster.</small></span><input type="checkbox" id="dev-mode"></label><label class="setting-row" for="lang" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);align-items:center"><span><strong>Dil / Language</strong><small>Arayüz dili</small></span><select id="lang" class="theme" style="max-width:110px"><option value="tr">Türkçe</option><option value="en">English</option></select></label></div></div></div>
 </header>
 <section class="projectbar" aria-labelledby="project-title"><div><h1 id="project-title">Tuval</h1><p id="project-sub">Yükleniyor…</p></div><span class="badge neutral" id="project-state"><svg class="icon" aria-hidden="true"><use href="#i-dot"/></svg><span>Oturum yok</span></span></section>
 </div>
@@ -987,6 +1012,19 @@ body.is-empty .canvas-head,body.is-empty .canvas-caption,body.is-empty .timeline
 <section class="timeline" aria-labelledby="timeline-title"><div class="timeline-title"><h2 id="timeline-title">Olay çizgisi</h2><span id="timeline-sub">Oturum yok</span></div><ol class="steps"><li class="step received" id="step-1"><span class="step-icon"><svg class="icon" aria-hidden="true"><use id="step-1-icon" href="#i-clock"/></svg></span><div class="step-copy"><strong>Taslak geldi</strong><small id="step-1-copy">Plan bekleniyor</small></div></li><li class="step waiting" id="step-2"><span class="step-icon"><svg class="icon" aria-hidden="true"><use id="step-2-icon" href="#i-clock"/></svg></span><div class="step-copy"><strong>Karar bekleniyor</strong><small id="step-2-copy">Plan bekleniyor</small></div></li><li class="step decided" id="step-3"><span class="step-icon"><svg class="icon" aria-hidden="true"><use id="step-3-icon" href="#i-dot"/></svg></span><div class="step-copy"><strong>Karar alındı</strong><small id="step-3-copy">Karar kaydedilmedi</small></div></li><li class="step applying" id="step-4"><span class="step-icon"><svg class="icon" aria-hidden="true"><use id="step-4-icon" href="#i-pause"/></svg></span><div class="step-copy"><strong>Teslim edildi</strong><small id="step-4-copy">Bekliyor</small></div></li><li class="step verified" id="step-5"><span class="step-icon"><svg class="icon" aria-hidden="true"><use id="step-5-icon" href="#i-lock"/></svg></span><div class="step-copy"><strong>Ajan devam etti</strong><small id="step-5-copy">Kanıt yok</small></div></li></ol></section>
 <footer class="footer"><span>Yerel arayüz · Onay yalnızca “Onayla ve devam et” düğmesiyle verilir · Karar kaydı kod uygulama kanıtı değildir.</span><span id="last-refresh">Henüz yenilenmedi</span></footer>
 <noscript><p style="padding:16px">Arayüzü kullanmak için JavaScript'i açın. Bu sayfa yerel Tuval servisine bağlanır.</p></noscript>
+<div class="prj-modal" id="project-modal" role="dialog" aria-modal="true" aria-label="Proje çalışma alanı" hidden>
+ <div class="prj-card">
+  <div class="prj-head"><h2 id="prj-modal-title">Proje Çalışma Alanı</h2><button type="button" class="settings-btn" id="prj-modal-close">Kapat</button></div>
+  <div class="prj-tabs" role="tablist">
+   <button type="button" role="tab" id="prj-tab-overview" data-prj-tab="overview" aria-selected="true">Genel Bakış</button>
+   <button type="button" role="tab" id="prj-tab-reqs" data-prj-tab="reqs" aria-selected="false">Gereksinimler</button>
+   <button type="button" role="tab" id="prj-tab-atts" data-prj-tab="atts" aria-selected="false">Dosya &amp; Görsel Ekleri</button>
+   <button type="button" role="tab" id="prj-tab-wizard" data-prj-tab="wizard" aria-selected="false">+ Yeni Proje</button>
+  </div>
+  <div id="prj-modal-body"></div>
+  <p class="prj-msg" id="prj-modal-msg" role="status" aria-live="polite"></p>
+ </div>
+</div>
 <script>
 'use strict';
 const TOKEN = '__TOKEN__';
@@ -1134,6 +1172,7 @@ function sessionTitle(s) {
 }
 
 let state = null;
+let selectedProject = null;
 let selectedSession = (() => {
   try {
     const q = new URLSearchParams(location.search).get('session') || '';
@@ -1263,8 +1302,33 @@ function findDecision(id) {
   }
   return null;
 }
-function ensureSelection() {
+function projectList() {
+  return (state && Array.isArray(state.projects)) ? state.projects : [];
+}
+function currentProject() {
+  const ps = projectList();
+  return ps.find((p) => p.id === selectedProject) || null;
+}
+function visibleSessions() {
   const ss = (state && state.sessions) || [];
+  if (!selectedProject) return ss;
+  const filtered = ss.filter((x) => x.projectId === selectedProject);
+  return filtered.length ? filtered : (currentProject() ? [] : ss);
+}
+function ensureSelection() {
+  const ps = projectList();
+  const allSs = (state && state.sessions) || [];
+  if (selectedSession) {
+    const found = allSs.find((x) => x.id === selectedSession);
+    if (found && found.projectId && (!selectedProject || ps.some((p) => p.id === found.projectId))) {
+      selectedProject = found.projectId;
+    }
+  }
+  if (ps.length && !ps.some((p) => p.id === selectedProject)) {
+    const active = ps.find((p) => !p.archived) || ps[0];
+    selectedProject = active ? active.id : null;
+  }
+  const ss = visibleSessions();
   if (!ss.length) { selectedSession = null; selectedTarget = null; return; }
   let s = ss.find((x) => x.id === selectedSession);
   if (!s) { selectedSession = ss[0].id; s = ss[0]; }
@@ -1436,6 +1500,7 @@ function decisionBadge(d, s) {
 }
 function renderAll() {
   if (!state) { renderNoState(); renderConnectivity(); updateFooter(); updateButtons(); return; }
+  renderProjectSelector();
   const s = currentSession();
   renderProjectBar(s);
   renderSessions();
@@ -1447,6 +1512,11 @@ function renderAll() {
   renderUygulama(s);
   renderFark(s);
   renderMetrik(s);
+  if (prjModalOpen) {
+    const modal = $('project-modal');
+    const editing = modal && document.activeElement && modal.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+    if (!editing && prjModalTab !== 'wizard') renderProjectModal();
+  }
   renderPolitika(s);
   renderParca(s);
   renderSonuc(s);
@@ -1569,10 +1639,10 @@ function renderProjectBar(s) {
   setPhaseBadge($('project-state'), s);
 }
 function renderSessions() {
-  const ss = (state && state.sessions) || [];
+  const ss = visibleSessions();
   $('session-count').textContent = ss.length ? ss.length + ' oturum' : '—';
   const dev = isDevMode() ? '1' : '0';
-  const sig = dev + '#' + ss.map((x) => [x.id, x.phase, x.revision, (x.decisions || []).length, (x.held || []).length, sessionTitle(x)].join(':')).join('|') + '#' + selectedSession + '#' + ss.length;
+  const sig = dev + '#' + (selectedProject || '') + '#' + ss.map((x) => [x.id, x.phase, x.revision, (x.decisions || []).length, (x.held || []).length, sessionTitle(x)].join(':')).join('|') + '#' + selectedSession + '#' + ss.length;
   if (sig === sessionsSig) return;
   sessionsSig = sig;
   const box = $('session-list');
@@ -5342,6 +5412,305 @@ window.addEventListener('resize', () => {
     if (view === 'design') renderCenter(s);
   }, 300);
 });
+let prjModalOpen = false;
+let prjModalTab = 'overview';
+let prjSelectSig = '';
+function setPrjMsg(msg, bad) {
+  const m = $('prj-modal-msg');
+  if (!m) return;
+  m.textContent = msg || '';
+  m.className = 'prj-msg' + (bad ? ' bad' : '');
+}
+function renderProjectSelector() {
+  const sel = $('project-select');
+  if (!sel) return;
+  const ps = projectList();
+  sel.hidden = ps.length === 0;
+  const sig = ps.map((p) => [p.id, p.name, p.archived ? '1' : '0', p.awaitingCount, p.sessionCount].join(':')).join('|') + '#' + (selectedProject || '');
+  if (sig === prjSelectSig) return;
+  prjSelectSig = sig;
+  sel.replaceChildren();
+  for (const p of ps) {
+    const opt = document.createElement('option');
+    opt.value = p.id;
+    const badge = p.awaitingCount ? ` (${p.awaitingCount} onay)` : (p.archived ? ' [Arşiv]' : '');
+    opt.textContent = p.name + badge;
+    if (p.id === selectedProject) opt.selected = true;
+    sel.appendChild(opt);
+  }
+}
+function openProjectModal(tab) {
+  prjModalTab = tab || 'overview';
+  prjModalOpen = true;
+  setPrjMsg('', false);
+  const modal = $('project-modal');
+  if (modal) modal.hidden = false;
+  renderProjectModal();
+}
+function closeProjectModal() {
+  prjModalOpen = false;
+  const modal = $('project-modal');
+  if (modal) modal.hidden = true;
+}
+function readFileAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => {
+      const s = String(r.result || '');
+      const idx = s.indexOf(',');
+      resolve(idx >= 0 ? s.slice(idx + 1) : s);
+    };
+    r.onerror = () => reject(new Error('Dosya okunamadı'));
+    r.readAsDataURL(file);
+  });
+}
+function readFileAsText(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result || ''));
+    r.onerror = () => reject(new Error('Metin okunamadı'));
+    r.readAsText(file, 'utf-8');
+  });
+}
+function renderProjectModal() {
+  const body = $('prj-modal-body');
+  if (!body) return;
+  for (const btn of document.querySelectorAll('[data-prj-tab]')) {
+    btn.setAttribute('aria-selected', btn.dataset.prjTab === prjModalTab ? 'true' : 'false');
+  }
+  const prj = currentProject();
+  $('prj-modal-title').textContent = prjModalTab === 'wizard' ? 'Yeni Proje Sihirbazı' : (prj ? prj.name : 'Proje Çalışma Alanı');
+  body.replaceChildren();
+
+  if (prjModalTab === 'wizard') {
+    const form = document.createElement('form');
+    form.className = 'prj-form';
+    const mkField = (labelText, inputEl) => {
+      const lbl = document.createElement('label');
+      lbl.appendChild(document.createTextNode(labelText));
+      lbl.appendChild(inputEl);
+      return lbl;
+    };
+    const nameIn = document.createElement('input'); nameIn.type = 'text'; nameIn.id = 'wiz-name'; nameIn.placeholder = 'Örn: WhatsApp Workspace'; nameIn.maxLength = 100;
+    const cwdIn = document.createElement('input'); cwdIn.type = 'text'; cwdIn.id = 'wiz-cwd'; cwdIn.placeholder = '/home/.../proje-klasoru'; cwdIn.required = true; cwdIn.maxLength = 400;
+    const purpIn = document.createElement('textarea'); purpIn.id = 'wiz-purpose'; purpIn.rows = 2; purpIn.placeholder = 'Kısa ürün amacı (isteğe bağlı)'; purpIn.maxLength = 600;
+    const createLbl = document.createElement('label'); createLbl.className = 'prj-check';
+    const createChk = document.createElement('input'); createChk.type = 'checkbox'; createChk.id = 'wiz-create-dir';
+    createLbl.append(createChk, document.createTextNode('Klasör yoksa yeni klasör oluştur'));
+    const markLbl = document.createElement('label'); markLbl.className = 'prj-check';
+    const markChk = document.createElement('input'); markChk.type = 'checkbox'; markChk.id = 'wiz-marker'; markChk.checked = true;
+    markLbl.append(markChk, document.createTextNode('Bu klasörde Tuval onay kapısını (.tuval) etkinleştir'));
+    const mdIn = document.createElement('input'); mdIn.type = 'file'; mdIn.id = 'wiz-md'; mdIn.accept = '.md,.txt,text/markdown,text/plain';
+    const submitBtn = document.createElement('button'); submitBtn.type = 'submit'; submitBtn.className = 'primary'; submitBtn.id = 'wiz-submit'; submitBtn.textContent = 'Projeyi Oluştur / Bağla';
+    form.append(
+      mkField('Proje adı', nameIn),
+      mkField('Proje klasörü (mutlak yol)', cwdIn),
+      mkField('Ürün amacı', purpIn),
+      createLbl,
+      markLbl,
+      mkField('Başlangıç gereksinim belgesi (.md / .txt, isteğe bağlı)', mdIn),
+      submitBtn
+    );
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      submitBtn.disabled = true;
+      setPrjMsg('Proje kaydediliyor…', false);
+      try {
+        const { res, data } = await request('/api/projects', {
+          method: 'POST',
+          body: { name: nameIn.value.trim(), cwd: cwdIn.value.trim(), purpose: purpIn.value.trim(), createDir: createChk.checked, enableMarker: markChk.checked },
+        });
+        if (!res.ok) throw new Error(httpError(data, res));
+        const newPrj = data.project;
+        if (mdIn.files && mdIn.files[0]) {
+          const text = await readFileAsText(mdIn.files[0]);
+          if (text.trim()) {
+            await request('/api/projects/' + encodeURIComponent(newPrj.id) + '/requirements', {
+              method: 'POST',
+              body: { title: mdIn.files[0].name.replace(/\.[^.]+$/, ''), content: text, source: 'import', fileName: mdIn.files[0].name },
+            });
+          }
+        }
+        selectedProject = newPrj.id;
+        prjModalTab = 'overview';
+        setPrjMsg('Proje hazır: ' + newPrj.name, false);
+        await refresh();
+      } catch (e) {
+        setPrjMsg('Proje oluşturulamadı: ' + netMsg(e), true);
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+    body.appendChild(form);
+    return;
+  }
+
+  if (!prj) {
+    body.appendChild(el('p', 'session-empty', 'Henüz proje yok. "+ Yeni Proje" sekmesinden bir klasör bağlayın veya bir ajan oturumu başlatın.'));
+    return;
+  }
+
+  if (prjModalTab === 'overview') {
+    const form = document.createElement('form');
+    form.className = 'prj-form';
+    const nameIn = document.createElement('input'); nameIn.type = 'text'; nameIn.id = 'prj-edit-name'; nameIn.value = prj.name; nameIn.maxLength = 100;
+    const purpIn = document.createElement('textarea'); purpIn.id = 'prj-edit-purpose'; purpIn.rows = 3; purpIn.value = prj.purpose || ''; purpIn.maxLength = 600;
+    const info = el('p', 'prj-msg', `Oturumlar: ${prj.sessionCount} · Bekleyen onay: ${prj.awaitingCount} · Gereksinimler: ${(prj.requirements || []).length} · Ekler: ${(prj.attachments || []).length}` + (isDevMode() && prj.cwd ? ` · Yol: ${prj.cwd}` : ''));
+    const actions = document.createElement('div'); actions.className = 'row'; actions.style.gap = '8px';
+    const saveBtn = document.createElement('button'); saveBtn.type = 'submit'; saveBtn.className = 'primary'; saveBtn.textContent = 'Kaydet';
+    const archBtn = document.createElement('button'); archBtn.type = 'button'; archBtn.className = 'settings-btn'; archBtn.id = 'prj-archive-btn';
+    archBtn.textContent = prj.archived ? 'Arşivden Çıkar' : 'Arşivle';
+    archBtn.addEventListener('click', async () => {
+      try {
+        const { res, data } = await request('/api/projects/' + encodeURIComponent(prj.id), { method: 'PATCH', body: { archived: !prj.archived } });
+        if (!res.ok) throw new Error(httpError(data, res));
+        setPrjMsg(prj.archived ? 'Proje arşivden çıkarıldı.' : 'Proje arşivlendi.', false);
+        await refresh();
+      } catch (e) { setPrjMsg('Güncellenemedi: ' + netMsg(e), true); }
+    });
+    const delBtn = document.createElement('button'); delBtn.type = 'button'; delBtn.className = 'settings-btn'; delBtn.id = 'prj-delete-btn';
+    delBtn.textContent = 'Sil';
+    delBtn.disabled = !prj.archived;
+    delBtn.title = prj.archived ? 'Arşivlenmiş projeyi kalıcı olarak sil' : 'Silmeden önce projeyi arşivleyin';
+    delBtn.addEventListener('click', async () => {
+      try {
+        const { res, data } = await request('/api/projects/' + encodeURIComponent(prj.id), { method: 'DELETE', body: {} });
+        if (!res.ok) throw new Error(httpError(data, res));
+        selectedProject = null;
+        setPrjMsg('Proje silindi.', false);
+        await refresh();
+      } catch (e) { setPrjMsg('Silinemedi: ' + netMsg(e), true); }
+    });
+    actions.append(saveBtn, archBtn, delBtn);
+    const l1 = document.createElement('label'); l1.append(document.createTextNode('Proje adı'), nameIn);
+    const l2 = document.createElement('label'); l2.append(document.createTextNode('Ürün amacı'), purpIn);
+    form.append(info, l1, l2, actions);
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      try {
+        const { res, data } = await request('/api/projects/' + encodeURIComponent(prj.id), {
+          method: 'PATCH', body: { name: nameIn.value.trim(), purpose: purpIn.value.trim() },
+        });
+        if (!res.ok) throw new Error(httpError(data, res));
+        setPrjMsg('Proje bilgileri kaydedildi.', false);
+        await refresh();
+      } catch (e) { setPrjMsg('Kaydedilemedi: ' + netMsg(e), true); }
+    });
+    body.appendChild(form);
+    return;
+  }
+
+  if (prjModalTab === 'reqs') {
+    const form = document.createElement('form'); form.className = 'prj-form';
+    const titleIn = document.createElement('input'); titleIn.type = 'text'; titleIn.id = 'req-title'; titleIn.placeholder = 'Gereksinim başlığı'; titleIn.required = true;
+    const textIn = document.createElement('textarea'); textIn.id = 'req-content'; textIn.rows = 3; textIn.placeholder = 'Markdown veya kabul kriterleri…'; textIn.required = true;
+    const fileIn = document.createElement('input'); fileIn.type = 'file'; fileIn.id = 'req-file'; fileIn.accept = '.md,.txt,text/markdown,text/plain';
+    fileIn.addEventListener('change', async () => {
+      if (!fileIn.files || !fileIn.files[0]) return;
+      const f = fileIn.files[0];
+      if (!titleIn.value.trim()) titleIn.value = f.name.replace(/\.[^.]+$/, '');
+      textIn.value = await readFileAsText(f);
+    });
+    const addBtn = document.createElement('button'); addBtn.type = 'submit'; addBtn.className = 'primary'; addBtn.id = 'req-submit'; addBtn.textContent = 'Gereksinim Ekle';
+    const lf = document.createElement('label'); lf.append(document.createTextNode('.md / .txt dosyasından içe aktar'), fileIn);
+    const lt = document.createElement('label'); lt.append(document.createTextNode('Başlık'), titleIn);
+    const lc = document.createElement('label'); lc.append(document.createTextNode('İçerik'), textIn);
+    form.append(lf, lt, lc, addBtn);
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      try {
+        const { res, data } = await request('/api/projects/' + encodeURIComponent(prj.id) + '/requirements', {
+          method: 'POST',
+          body: { title: titleIn.value.trim(), content: textIn.value.trim(), source: fileIn.files && fileIn.files[0] ? 'import' : 'manual', fileName: fileIn.files && fileIn.files[0] ? fileIn.files[0].name : null },
+        });
+        if (!res.ok) throw new Error(httpError(data, res));
+        setPrjMsg('Gereksinim eklendi.', false);
+        await refresh();
+      } catch (e) { setPrjMsg('Eklenemedi: ' + netMsg(e), true); }
+    });
+    const list = document.createElement('div'); list.className = 'prj-list';
+    for (const r of (prj.requirements || [])) {
+      const row = document.createElement('div'); row.className = 'prj-item';
+      const meta = document.createElement('div');
+      meta.append(el('strong', '', r.title), el('small', '', r.content.slice(0, 180) + (r.content.length > 180 ? '…' : '')));
+      const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'settings-btn'; rm.textContent = 'Sil';
+      rm.addEventListener('click', async () => {
+        await request('/api/projects/' + encodeURIComponent(prj.id) + '/requirements/' + encodeURIComponent(r.id), { method: 'DELETE', body: {} });
+        await refresh();
+      });
+      row.append(meta, rm);
+      list.appendChild(row);
+    }
+    body.append(form, list);
+    return;
+  }
+
+  if (prjModalTab === 'atts') {
+    const form = document.createElement('form'); form.className = 'prj-form';
+    const fileIn = document.createElement('input'); fileIn.type = 'file'; fileIn.id = 'att-file'; fileIn.accept = 'image/png,image/jpeg,image/webp,application/pdf,.md,.txt'; fileIn.required = true;
+    const noteIn = document.createElement('input'); noteIn.type = 'text'; noteIn.id = 'att-note'; noteIn.placeholder = 'Kısa açıklama (örn: Berber CRM randevu ekranı referansı)'; noteIn.maxLength = 400;
+    const upBtn = document.createElement('button'); upBtn.type = 'submit'; upBtn.className = 'primary'; upBtn.id = 'att-submit'; upBtn.textContent = 'Dosya / Görsel Ekle (maks. 5 MB)';
+    const l1 = document.createElement('label'); l1.append(document.createTextNode('Dosya seç (PNG, JPEG, WebP, PDF, MD, TXT)'), fileIn);
+    const l2 = document.createElement('label'); l2.append(document.createTextNode('Açıklama (isteğe bağlı)'), noteIn);
+    form.append(l1, l2, upBtn);
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      if (!fileIn.files || !fileIn.files[0]) return;
+      const f = fileIn.files[0];
+      upBtn.disabled = true;
+      setPrjMsg('Yükleniyor…', false);
+      try {
+        let mime = f.type;
+        if (!mime && /\.md$/i.test(f.name)) mime = 'text/markdown';
+        if (!mime && /\.txt$/i.test(f.name)) mime = 'text/plain';
+        const dataBase64 = await readFileAsBase64(f);
+        const { res, data } = await request('/api/projects/' + encodeURIComponent(prj.id) + '/attachments', {
+          method: 'POST',
+          body: { name: f.name, mime, dataBase64, note: noteIn.value.trim() },
+        });
+        if (!res.ok) throw new Error(httpError(data, res));
+        setPrjMsg('Ek kaydedildi: ' + data.attachment.name, false);
+        await refresh();
+      } catch (e) {
+        setPrjMsg('Yüklenemedi: ' + netMsg(e), true);
+      } finally { upBtn.disabled = false; }
+    });
+    const grid = document.createElement('div'); grid.className = 'prj-att-grid';
+    for (const a of (prj.attachments || [])) {
+      const card = document.createElement('div'); card.className = 'prj-att-card';
+      if (a.kind === 'image') {
+        const img = document.createElement('img');
+        img.alt = a.name;
+        img.src = '/api/projects/' + encodeURIComponent(prj.id) + '/attachments/' + encodeURIComponent(a.id) + '.img';
+        card.appendChild(img);
+      }
+      const meta = document.createElement('div'); meta.className = 'prj-att-meta';
+      meta.append(el('strong', '', a.name), el('small', '', `${Math.max(1, Math.round(a.bytes / 1024))} KB` + (a.note ? ' · ' + a.note : '')));
+      const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'settings-btn'; rm.textContent = 'Kaldır';
+      rm.addEventListener('click', async () => {
+        await request('/api/projects/' + encodeURIComponent(prj.id) + '/attachments/' + encodeURIComponent(a.id), { method: 'DELETE', body: {} });
+        await refresh();
+      });
+      meta.appendChild(rm);
+      card.appendChild(meta);
+      grid.appendChild(card);
+    }
+    body.append(form, grid);
+  }
+}
+$('project-select').addEventListener('change', (ev) => {
+  selectedProject = ev.target.value || null;
+  selectedSession = null;
+  ensureSelection();
+  renderAll();
+});
+$('project-ws-btn').addEventListener('click', () => openProjectModal('overview'));
+$('project-new-btn').addEventListener('click', () => openProjectModal('wizard'));
+$('prj-modal-close').addEventListener('click', closeProjectModal);
+$('project-modal').addEventListener('click', (ev) => { if (ev.target === $('project-modal')) closeProjectModal(); });
+for (const btn of document.querySelectorAll('[data-prj-tab]')) {
+  btn.addEventListener('click', () => { prjModalTab = btn.dataset.prjTab; setPrjMsg('', false); renderProjectModal(); });
+}
 initTheme();
 initDevMode();
 initLang();

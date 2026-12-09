@@ -580,6 +580,7 @@ async function handlePrompt(p) {
   let ok = false;
   let warning = '';
   let access = null;
+  let projectCtx = null;
   if (!validSid(sid)) {
     warning = 'TUVAL: Hook girdisinde gecerli session_id yok; oturum kaydedilemedi.';
   } else {
@@ -592,14 +593,31 @@ async function handlePrompt(p) {
       }, { timeoutMs: 20000 });
       ok = !!(r && r.status === 200 && r.json && r.json.ok);
       if (ok && r.json.access && typeof r.json.access === 'object') access = r.json.access;
+      if (ok && r.json.project && typeof r.json.project === 'object') projectCtx = r.json.project;
       if (!ok) warning = `TUVAL: Servis oturumu kaydedemedi (HTTP ${r && r.status}). Plan gonderimi basarisiz olabilir.`;
     } catch (e) {
       warning = `TUVAL: Servise ulasilamadi (${baseUrl()}); oturum kaydedilemedi. Plan gonderimi basarisiz olabilir. (${e && e.message})`;
     }
   }
+  const cleanLine = (v, n = 120) => clip(String(v == null ? '' : v).replace(/[\r\n\x00-\x1f\x7f]+/g, ' ').trim(), n);
+  const projectLines = [];
+  if (projectCtx) {
+    projectLines.push(`Aktif proje: ${cleanLine(projectCtx.name, 100)} (${cleanLine(projectCtx.id, 40)})` + (projectCtx.purpose ? ` — ${cleanLine(projectCtx.purpose, 200)}` : ''));
+    if (projectCtx.requirementsCount > 0) {
+      const titles = (projectCtx.requirements || []).map((x) => cleanLine(x.title, 80)).filter(Boolean).slice(0, 6).join(', ');
+      projectLines.push(`Proje gereksinimleri (${projectCtx.requirementsCount}): ${titles}`);
+    }
+    if (Array.isArray(projectCtx.attachments) && projectCtx.attachments.length > 0) {
+      const atts = projectCtx.attachments.slice(0, 6).map((a) => `${cleanLine(a.name, 80)}${a.note ? ' (' + cleanLine(a.note, 80) + ')' : ''}`).join(', ');
+      projectLines.push(`Proje dosya/gorsel ekleri (${projectCtx.attachments.length}): ${atts}`);
+    }
+    if (projectCtx.previousSession) {
+      projectLines.push(`Onceki proje oturumu: revizyon ${projectCtx.previousSession.revision} (${cleanLine(projectCtx.previousSession.phase, 40)}) — ${cleanLine(projectCtx.previousSession.summary, 160)}`);
+    }
+  }
   let draft = '';
   if (!CODEX && validSid(sid) && prototip()) { try { draft = prototip().ensureDraftDir(dataDir(), sid).replace(/\\/g, '/'); } catch { /* tasarim taslagi istege bagli */ } }
-  const ctx = [warning, (EKLENTI || CODEX) ? pluginInstructions(sid, access) : planInstructions(sid, p.cwd, access), CODEX ? designInstructionsCodex() : (draft ? designInstructions(draft) : '')].filter(Boolean).join('\n');
+  const ctx = [warning, ...projectLines, (EKLENTI || CODEX) ? pluginInstructions(sid, access) : planInstructions(sid, p.cwd, access), CODEX ? designInstructionsCodex() : (draft ? designInstructions(draft) : '')].filter(Boolean).join('\n');
   out({
     hookSpecificOutput: {
       hookEventName: 'UserPromptSubmit',
