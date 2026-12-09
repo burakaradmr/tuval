@@ -100,13 +100,13 @@ function helpText() {
     'Tuval — Koddan once gorsel karar katmani',
     '',
     'Kullanim:',
-    '  tuval [start] [--daemon|--foreground] [--tailscale] [--siki-bash] [--no-open] [--claude] [--agy] [--codex]',
-    '                                                 Projeyi etkinlestirir, servisi baslatir ve erisim baglantisini uretir',
+    '  tuval [start] [--daemon|--foreground] [--tailscale|--no-tailscale] [--siki-bash] [--no-open] [--claude] [--agy] [--codex]',
+    '                                                 Projeyi etkinlestirir, servisi baslatir ve erisim baglantisini uretir (Tailscale aktifse otomatik algilanir)',
     '  tuval kafes [--proje KLASOR] [--rw YOL] [--ro YOL] -- <ajan>  Ajani Linux kafesinde (Landlock+seccomp) baslatir',
-    '  tuval url [--tailscale]                        Calisan servisten yeni tek kullanimlik tarayici baglantisi uretir',
+    '  tuval url [--tailscale|--no-tailscale]         Calisan servisten yeni tek kullanimlik tarayici baglantisi uretir',
     '  tuval status [--json]                          Arka plan servisi, tarayici ve uzak erisim durumunu gosterir',
     '  tuval stop                                     Arka planda calisan Tuval servisini durdurur',
-    '  tuval service <install|uninstall|start|stop|restart|status> [--tailscale] [--siki-bash]',
+    '  tuval service <install|uninstall|start|stop|restart|status> [--tailscale|--no-tailscale] [--siki-bash]',
     '                                                 Systemd user servisi (veya yedek detached daemon) yonetimi',
     '  tuval browser <status|install|remove> [--force] Tarayici kesfi ve sudo gerektirmeyen dogrulanmis Chromium kurulumu',
     '  tuval init [klasor] [--claude] [--agy] [--codex] Yalniz projeyi ve ajan hook/MCP ayarlarini hazirlar',
@@ -345,7 +345,8 @@ async function handleServiceCommand(sub, flags) {
   const action = sub || 'status';
   const port = Number(process.env.TUVAL_PORT) || 7788;
   const dataDir = common.dataDir();
-  const tailscale = flags.has('--tailscale') || process.env.TUVAL_TAILSCALE === '1';
+  const tsPref = uzak.resolveTailscalePreference({ flags, env: process.env });
+  const tailscale = tsPref.enabled;
   const sikiBash = appOptions(flags).strictBash;
   const envInfo = detectEnvironment();
 
@@ -541,15 +542,16 @@ async function main(argv = process.argv.slice(2)) {
     }
     const dataDir = common.dataDir();
     const envInfo = detectEnvironment();
-    const wantTailscale = flags.has('--tailscale') || process.env.TUVAL_TAILSCALE === '1';
+    const tsMode = uzak.resolveTailscaleMode({ flags, env: process.env });
     try {
       const ctl = await servis.requestControl(dataDir, 'bootstrap');
       if (!ctl || !ctl.ok) throw new Error((ctl && ctl.error) || 'Baglanti uretilemedi');
+      const activeTs = Boolean(ctl.tailscale && ctl.tailscale.enabled);
       printSetupAccess({
         port: ctl.port || Number(process.env.TUVAL_PORT) || 7788,
         setupUrl: ctl.setupUrl,
         envInfo,
-        tailscaleEnabled: wantTailscale || Boolean(ctl.tailscale && ctl.tailscale.enabled),
+        tailscaleEnabled: tsMode === 'off' ? false : (tsMode === 'on' || activeTs),
         activeTailscale: ctl.tailscale,
       });
     } catch {
@@ -566,7 +568,8 @@ async function main(argv = process.argv.slice(2)) {
 
   const envInfo = detectEnvironment();
   const isDemo = cmd === 'demo' || flags.has('--demo');
-  const wantTailscale = flags.has('--tailscale') || process.env.TUVAL_TAILSCALE === '1';
+  const tsPref = uzak.resolveTailscalePreference({ flags, env: process.env });
+  const wantTailscale = tsPref.enabled;
   const wantDaemon = !isDemo && (
     flags.has('--daemon') ||
     flags.has('-d') ||
@@ -613,7 +616,7 @@ async function main(argv = process.argv.slice(2)) {
       return;
     } catch (e) {
       if (e && e.code === 'EADDRINUSE') {
-        const diag = await diagnosePortInUse(port, { dataDir, want: { sikiBash: appOptions(flags).strictBash, tailscale: wantTailscale } });
+        const diag = await diagnosePortInUse(port, { dataDir, want: { sikiBash: appOptions(flags).strictBash, tailscale: tsPref.mode === 'on' } });
         if (diag.exitCode === 0) console.log(diag.message);
         else console.error(diag.message);
         process.exitCode = diag.exitCode;
@@ -623,7 +626,11 @@ async function main(argv = process.argv.slice(2)) {
     }
   }
 
-  const app = createApp({ ...appOptions(flags), tailscale: wantTailscale, controlSocket: !isDemo });
+  const app = createApp({
+    ...appOptions(flags),
+    tailscale: wantTailscale ? (tsPref.info && tsPref.info.available ? tsPref.info : true) : false,
+    controlSocket: !isDemo,
+  });
   require('./onizleme').setProfileBase(app.dir); // onizleme profili kafesin yazamadigi veri klasorunde
   if (app.settings && app.settings.strictBash) console.log('Siki Bash modu acik: onayli planda da yalniz yalin test komutlari calisir.');
   try {
@@ -652,7 +659,7 @@ async function main(argv = process.argv.slice(2)) {
     }
   } catch (e) {
     if (e && e.code === 'EADDRINUSE') {
-      const diag = await diagnosePortInUse(port, { dataDir, want: { sikiBash: appOptions(flags).strictBash, tailscale: wantTailscale } });
+      const diag = await diagnosePortInUse(port, { dataDir, want: { sikiBash: appOptions(flags).strictBash, tailscale: tsPref.mode === 'on' } });
       if (diag.exitCode === 0) {
         console.log(diag.message);
         if (interaktif()) {

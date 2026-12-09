@@ -1,10 +1,10 @@
 'use strict';
-// Guvenli SSH port yonlendirme ve istege bagli (opt-in, varsayilan KAPALI) Tailscale uzak erisim yardimcilari.
+// Guvenli SSH port yonlendirme ve Tailscale uzak erisim yardimcilari.
 // GUVENLIK KURALLARI:
-// - Tailscale erisimi varsayilan olarak KAPALIDIR.
+// - Tailscale aktifse otomatik algilanir; --no-tailscale veya TUVAL_TAILSCALE=0 ile kapatilabilir.
 // - Tailscale yapilandirmasina (tailscale serve/funnel/up/set) ASLA mudahale edilmez; yalniz salt-okunur status okunur.
 // - Servis 0.0.0.0'a ASLA acilmaz; Tailscale acildiginda yalniz dogrulanmis 100.64.0.0/10 Tailscale arayuz IP'si dinlenir.
-// - Bootstrap anahtarlari disk veya log dosyalarina ASLA yazilmaz.
+// - Bootstrap anahtarlari disk veya log dosyalarina ASLA yazilmaz ve ajanlara ASLA verilmez.
 const os = require('node:os');
 const { execFileSync } = require('node:child_process');
 const { detectEnvironment } = require('./ortam');
@@ -194,10 +194,187 @@ function formatAccessInstructions(links, opts = {}) {
   return lines.join('\n');
 }
 
+function resolveTailscaleMode(opts = {}) {
+  const flags = opts.flags;
+  const env = opts.env || process.env;
+  const hasFlag = (f) => Boolean(flags && (typeof flags.has === 'function' ? flags.has(f) : Array.isArray(flags) && flags.includes(f)));
+  // Acik CLI bayraklari ortam degiskenine onceliklidir; iki bayrak cakisirsa --no-tailscale kazanir (fail-safe).
+  if (hasFlag('--no-tailscale')) return 'off';
+  if (hasFlag('--tailscale')) return 'on';
+  const rawEnv = typeof env.TUVAL_TAILSCALE === 'string' ? env.TUVAL_TAILSCALE.trim().toLowerCase() : '';
+  if (rawEnv === '0' || rawEnv === 'false' || rawEnv === 'off' || rawEnv === 'no') {
+    return 'off';
+  }
+  if (rawEnv === '1' || rawEnv === 'true' || rawEnv === 'on' || rawEnv === 'yes') {
+    return 'on';
+  }
+  return 'auto';
+}
+
+function resolveTailscalePreference(opts = {}) {
+  const mode = resolveTailscaleMode(opts);
+  if (mode === 'off') {
+    return { enabled: false, mode, info: null };
+  }
+  const detect = opts.detectTailscale || detectTailscale;
+  const info = detect(opts.detectOpts);
+  if (mode === 'on') {
+    return { enabled: true, mode, info };
+  }
+  return { enabled: Boolean(info && info.available), mode, info };
+}
+
+// Uzak Tailscale es dogrulamasi: yalniz ayni Tailnet kullanicisina ait, paylasilmamis (ShareeNode=false)
+// ve bu sunucunun KENDISI OLMAYAN (remoteIp !== selfIp) bir 100.64.0.0/10 Tailscale cihazini kabul eder.
+// GUVENLIK: X-Forwarded-For / Host basliklarina ASLA guvenilmez; yalniz cekirdek TCP socket remoteAddress kullanilir.
+// Bu sayede ayni sunucudaki yapay zeka ajani (127.0.0.1 veya selfIp) /open baglantisini ASLA tuketemez.
+function normalizeRemoteIp(addr) {
+  if (typeof addr !== 'string') return '';
+  const s = addr.trim();
+  if (s.startsWith('::ffff:')) return s.slice(7);
+  return s;
+}
+
+let peerCache = { at: 0, data: null, hasValue: false };
+function readTailscaleStatus(opts = {}) {
+  const exec = opts.execFileSync || execFileSync;
+  const now = typeof opts.now === 'function' ? opts.now() : Date.now();
+  const useCache = !opts.execFileSync && opts.cacheMs !== 0;
+  const ttl = Number.isFinite(opts.cacheMs) ? opts.cacheMs : 10000;
+  const errTtl = 3000;
+  if (useCache && peerCache.hasValue && (now - peerCache.at) < (peerCache.data ? ttl : errTtl)) {
+    return peerCache.data;
+  }
+  let raw;
+  try {
+    raw = String(exec('tailscale', ['status', '--json'], {
+      encoding: 'utf8',
+      timeout: 3000,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }) || '');
+  } catch {
+    if (useCache) peerCache = { at: now, data: null, hasValue: true };
+    return null;
+  }
+  let parsed;
+  try { parsed = JSON.parse(raw); } catch {
+    if (useCache) peerCache = { at: now, data: null, hasValue: true };
+    return null;
+  }
+  if (useCache) peerCache = { at: now, data: parsed, hasValue: true };
+  return parsed;
+}
+
+function verifyRemoteTailscalePeer(remoteAddress, opts = {}) {
+  const ip = normalizeRemoteIp(remoteAddress);
+  if (!isTailscaleIpv4(ip)) {
+    return { ok: false, reason: 'not-tailscale-ip', ip };
+  }
+  const selfIp = normalizeRemoteIp(opts.selfIp || '');
+  if (selfIp && ip === selfIp) {
+    return { ok: false, reason: 'self-ip-forbidden', ip };
+  }
+  const status = opts.status || readTailscaleStatus(opts);
+  if (!status || status.BackendState !== 'Running') {
+    return { ok: false, reason: 'tailscale-not-running', ip };
+  }
+  const self = status.Self || {};
+  const selfIps = Array.isArray(self.TailscaleIPs) ? self.TailscaleIPs.map(normalizeRemoteIp) : [];
+  if (selfIps.includes(ip)) {
+    return { ok: false, reason: 'self-ip-forbidden', ip };
+  }
+  // Etiketli (tag:) cihazlar Tailscale'de ortak sahte kullaniciya aittir; otomatik es onayina kabul edilmez.
+  if (Array.isArray(self.Tags) && self.Tags.length > 0) {
+    return { ok: false, reason: 'tagged-node-forbidden', ip };
+  }
+  const selfUserId = self.UserID;
+  if (selfUserId === undefined || selfUserId === null || selfUserId === '') {
+    return { ok: false, reason: 'missing-self-user', ip };
+  }
+  const peers = status.Peer && typeof status.Peer === 'object' ? Object.values(status.Peer) : [];
+  const matched = peers.find((p) => p && Array.isArray(p.TailscaleIPs) && p.TailscaleIPs.map(normalizeRemoteIp).includes(ip));
+  if (!matched) {
+    return { ok: false, reason: 'unknown-peer', ip };
+  }
+  if (matched.ShareeNode) {
+    return { ok: false, reason: 'sharee-node-forbidden', ip };
+  }
+  if (Array.isArray(matched.Tags) && matched.Tags.length > 0) {
+    return { ok: false, reason: 'tagged-node-forbidden', ip };
+  }
+  if (matched.UserID !== selfUserId) {
+    return { ok: false, reason: 'different-user-forbidden', ip };
+  }
+  return {
+    ok: true,
+    ip,
+    hostName: typeof matched.HostName === 'string' ? matched.HostName : null,
+    os: typeof matched.OS === 'string' ? matched.OS : null,
+  };
+}
+
+// Ajanlara ve sohbet ekranina guvenle verilebilen erisim adresleri.
+// Not: remoteOpenToken yalniz ayni Tailnet kullanicisina ait UZAK cihazdan (remoteIp !== selfIp) kullanilabilir;
+// sunucunun kendisindeki ajan bu baglantiyla asla oturum acamaz (403).
+function buildPublicAccessInfo(opts = {}) {
+  const port = Number(opts.port) || 7788;
+  const ts = opts.tailscale && typeof opts.tailscale === 'object' ? opts.tailscale : null;
+  const tailscaleEnabled = Boolean(ts && ts.enabled && isTailscaleIpv4(ts.ip));
+  const tailscaleIp = tailscaleEnabled ? ts.ip : null;
+  const tailscaleMagicDns = tailscaleEnabled && ts.magicDns && isValidDnsName(ts.magicDns) ? ts.magicDns.toLowerCase() : null;
+  const openToken = tailscaleEnabled && typeof opts.remoteOpenToken === 'string' && /^[0-9a-f]{64}$/.test(opts.remoteOpenToken)
+    ? opts.remoteOpenToken : null;
+  const localUrl = `http://127.0.0.1:${port}/`;
+  const tailscaleIpUrl = tailscaleIp ? `http://${tailscaleIp}:${port}/` : null;
+  const tailscaleDnsUrl = tailscaleMagicDns ? `http://${tailscaleMagicDns}:${port}/` : null;
+  const tailscaleOpenUrl = tailscaleIp && openToken ? `http://${tailscaleIp}:${port}/open?t=${openToken}` : null;
+  const tailscaleDnsOpenUrl = tailscaleMagicDns && openToken ? `http://${tailscaleMagicDns}:${port}/open?t=${openToken}` : null;
+  const preferredUrl = tailscaleOpenUrl || tailscaleDnsOpenUrl || tailscaleIpUrl || tailscaleDnsUrl || localUrl;
+  return {
+    port,
+    localUrl,
+    tailscaleEnabled,
+    tailscaleIp,
+    tailscaleMagicDns,
+    tailscaleIpUrl,
+    tailscaleDnsUrl,
+    tailscaleOpenUrl,
+    tailscaleDnsOpenUrl,
+    preferredUrl,
+  };
+}
+
+function formatAgentAccessLines(access) {
+  if (!access || typeof access !== 'object') return [];
+  if (access.tailscaleEnabled && (access.tailscaleOpenUrl || access.tailscaleDnsOpenUrl)) {
+    const lines = ['Tuval onay baglantisi (dogrudan acilir, telefon/bilgisayar Tailscale cihazi icin, tek kullanim, 15 dk):'];
+    if (access.tailscaleOpenUrl) lines.push(`  - Tailscale (onerilen): ${access.tailscaleOpenUrl}`);
+    if (access.tailscaleDnsOpenUrl) lines.push(`  - Tailscale MagicDNS: ${access.tailscaleDnsOpenUrl}`);
+    if (access.localUrl) lines.push(`  - Yerel (sunucu): ${access.localUrl}`);
+    return lines;
+  }
+  const lines = ['Tuval onay baglantisi:'];
+  if (access.tailscaleEnabled && (access.tailscaleIpUrl || access.tailscaleDnsUrl)) {
+    if (access.tailscaleIpUrl) lines.push(`  - Tailscale (telefon / uzak cihaz): ${access.tailscaleIpUrl}`);
+    if (access.tailscaleDnsUrl) lines.push(`  - Tailscale MagicDNS: ${access.tailscaleDnsUrl}`);
+    if (access.localUrl) lines.push(`  - Yerel: ${access.localUrl}`);
+  } else if (access.localUrl) {
+    lines.push(`  - Yerel: ${access.localUrl}`);
+  }
+  lines.push('  (Kullanici notu — ajan `tuval url` komutunu ASLA calistirmaz: yerel sunucuda ilk kez aciyorsaniz kendi terminalinizde `tuval url` calistirin; onay anahtari ajana verilmez.)');
+  return lines;
+}
+
 module.exports = {
   isTailscaleIpv4,
   isValidDnsName,
+  normalizeRemoteIp,
   detectTailscale,
+  verifyRemoteTailscalePeer,
+  resolveTailscaleMode,
+  resolveTailscalePreference,
+  buildPublicAccessInfo,
+  formatAgentAccessLines,
   resolveSshTarget,
   buildSshTunnelCommand,
   buildRemoteAccessLinks,

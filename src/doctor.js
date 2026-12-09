@@ -192,7 +192,7 @@ async function uzakErisimKontrol(dataDir, envInfo, opts = {}) {
   }
   if (ts.available) {
     return kayit('uzak-erisim', 'ok',
-      `Varsayilan guvenli mod: yalniz 127.0.0.1 dinleniyor (SSH port yonlendirme hazir; Tailscale mevcut [${ts.magicDns || ts.ip}] ve varsayilan olarak KAPALI — acmak icin: tuval --tailscale).`);
+      `Yalniz 127.0.0.1 dinleniyor (SSH port yonlendirme hazir; Tailscale mevcut [${ts.magicDns || ts.ip}] — etkinlestirmek icin: tuval service restart veya tuval --tailscale; kapatmak icin: --no-tailscale).`);
   }
   if (envInfo.headless || envInfo.isSsh) {
     return kayit('uzak-erisim', 'ok', 'Yalniz 127.0.0.1 dinleniyor; SSH port yonlendirme ile guvenli erisim (`tuval url`).');

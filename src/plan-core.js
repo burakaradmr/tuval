@@ -2,6 +2,13 @@
 // Ortak plan istemcisi. Yalniz gonderir/bekler; kullanici adina onay VERMEZ.
 const path = require('node:path');
 const { request, baseUrl, redact } = require('./common');
+let uzakMod;
+function formatAccess(access) {
+  if (uzakMod === undefined) {
+    try { uzakMod = require('./uzak'); } catch { uzakMod = null; }
+  }
+  return uzakMod && typeof uzakMod.formatAgentAccessLines === 'function' ? uzakMod.formatAgentAccessLines(access) : [];
+}
 
 const SID_RE = /^[\w.\-:]{1,100}$/;
 const ID_RE = SID_RE;
@@ -124,6 +131,7 @@ async function submitPlan({ session, cwd, plan, url, reconnectMs }) {
   const decisions = Array.isArray(j.decisions) ? j.decisions : [];
   const conflicts = Array.isArray(j.conflicts) ? j.conflicts : [];
   const lockedRejected = Array.isArray(j.lockedRejected) && j.lockedRejected.length ? j.lockedRejected : undefined;
+  const access = j.access && typeof j.access === 'object' ? j.access : null;
   const phase = j.phase || 'bilinmiyor';
   const lines = ['Tuval plani gonderildi.',
     'revizyon: ' + j.revision + (j.duplicate ? ' (ayni plan daha once gonderilmisti)' : ''), 'durum: ' + phase];
@@ -131,12 +139,13 @@ async function submitPlan({ session, cwd, plan, url, reconnectMs }) {
     lines.push('kararlar:');
     for (const d of decisions) lines.push('  - ' + d.id + '  ' + d.targetId + '  v' + d.version);
   }
+  if (access) lines.push(...formatAccess(access));
   if (typeof j.hook_warning === 'string' && j.hook_warning) lines.push('UYARI (kullaniciya ilet): ' + redact(j.hook_warning).slice(0, 400));
   if (conflicts.length) lines.push('CAKISMA: kullanici su ogeleri duzenlemisti, senin yeni onerin UYGULANMADI (kullanici degeri gecerli): ' + conflicts.join(', '));
   if (lockedRejected) lines.push(lockedLayerNotice(lockedRejected));
   // Gonderim cevabi onay teslimi degildir. Baglayici kararlar /api/wait ile alinir.
   return result(phase === 'rejected' ? 'rejected' : 'pending', {
-    revision: j.revision, phase, duplicate: Boolean(j.duplicate), decisions, conflicts, lockedRejected, text: lines.join('\n'),
+    revision: j.revision, phase, duplicate: Boolean(j.duplicate), decisions, conflicts, lockedRejected, access, text: lines.join('\n'),
   });
 }
 

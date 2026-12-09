@@ -146,6 +146,8 @@ test('MCP plan bekler; test surucusu duzenleyip onaylayinca degisen karar baglay
   const r = await c.call('tuval_plan', { session_id: 'EDIT', summary: 'Test plani', items: items(), extra: true });
   assert.equal(r.isError, false);
   assert.equal(r.structuredContent.status, 'pending');
+  assert.equal(r.structuredContent.submittedOnly, true);
+  assert.match(r.content[0].text, /Tuval onay baglantisi:/);
   assert.match(r.content[0].text, /tuval_bekle.*ayni session_id.*turu bitirme/);
   let s = await f.call('GET', '/api/sessions/EDIT');
   assert.equal(s.approvedRevision, null);
@@ -172,7 +174,7 @@ test('MCP plan bekler; test surucusu duzenleyip onaylayinca degisen karar baglay
 test('MCP tek plan cagrisi surerken test surucusu onayini teslim eder; ping engellenmez', async (t) => {
   const f = await boot(t);
   const c = client(t, f, { TUVAL_MCP_WAIT_MS: '1500' });
-  const pending = c.call('tuval_plan', { session_id: 'INFLIGHT', items: items() });
+  const pending = c.call('tuval_plan', { session_id: 'INFLIGHT', items: items(), wait: true });
   const view = await untilHeld(f, 'INFLIGHT');
   assert.deepEqual((await c.rpc('ping')).result, {});
   // INSAN ONAYINI SIMULE EDEN TEST SURUCUSU; MCP sunucusu bu uca erismez.
@@ -202,7 +204,7 @@ test('MCP plan yok ve 6. zaman asimi; core/CLI esigi korunur', async (t) => {
   const c = client(t, f);
   assert.equal((await c.call('tuval_bekle', { session_id: 'MISSING' })).structuredContent.status, 'no_plan');
   await c.call('tuval_plan', { session_id: 'TIMEOUT', items: items() });
-  for (let i = 2; i <= 6; i++) {
+  for (let i = 1; i <= 6; i++) {
     const r = await c.call('tuval_bekle', { session_id: 'TIMEOUT' });
     assert.equal(r.structuredContent.consecutive, i);
     // Lider karari: 6. zaman asiminda MCP de CLI ve Stop yedegiyle ayni esikte "turu bitir" der (sonsuz bekleme yok).
@@ -319,7 +321,10 @@ test('CLI JSON/stdin/base64 bayraklari, bekleme ciktisi ve cikis kodlari korunur
     assert.equal(r.code, 0);
     assert.equal(r.stderr, '');
     const d = (await f.call('GET', '/api/sessions/' + session)).decisions[0];
-    assert.equal(r.stdout, 'Tuval plani gonderildi.\nrevizyon: 1\ndurum: awaiting_approval\nkararlar:\n  - ' + d.id + '  card  v1\nKullanici onayi bekleniyor (Tuval arayuzu)...\nHenuz onay yok. Kod YAZMA ve turu BITIRME; beklemeye devam etmek icin su komutu calistir:\nnode ' + JSON.stringify(PLAN.replace(/\\/g, '/')) + ' --session ' + session + ' --wait\n');
+    assert.equal(r.stdout, 'Tuval plani gonderildi.\nrevizyon: 1\ndurum: awaiting_approval\nkararlar:\n  - ' + d.id + '  card  v1\n' +
+      'Tuval onay baglantisi:\n  - Yerel: ' + f.url + '/\n' +
+      '  (Kullanici notu — ajan `tuval url` komutunu ASLA calistirmaz: yerel sunucuda ilk kez aciyorsaniz kendi terminalinizde `tuval url` calistirin; onay anahtari ajana verilmez.)\n' +
+      'Kullanici onayi bekleniyor (Tuval arayuzu)...\nHenuz onay yok. Kod YAZMA ve turu BITIRME; beklemeye devam etmek icin su komutu calistir:\nnode ' + JSON.stringify(PLAN.replace(/\\/g, '/')) + ' --session ' + session + ' --wait\n');
   }
   const waited = await cli(f, ['--session', 'MISSING', '--wait']);
   assert.deepEqual(waited, { code: 0, stdout: 'Bu oturum icin plan yok; once plani gonder.\n', stderr: '' });

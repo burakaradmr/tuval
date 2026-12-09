@@ -28,7 +28,7 @@ Kodlama ajanları çoğu zaman ekranın nasıl görüneceği veya davranacağı 
 - **Tahribatsız Tasarım Katmanları ve Kilitleme:** Her tasarım değişikliğini bağımsız olarak açma, kapatma, sıralama, silme ve kilitleme; mümkün olduğunda ek model çağrısı olmadan deterministik birleştirme, çakışma tespiti ve Chromium çalışma zamanı CSS ezilme uyarısı.
 - **Artboard, Durum Varyantları ve Ortak Bileşenler:** Tüm sayfaları tek bakışta görme, aynı sayfanın farklı durumları (*Varsayılan* / *Sepet açık* vb.) arasında geçiş ve `nav` / `footer` gibi ortak bileşenlerin etki alanını izleme.
 - **Görsel Revizyon Turu ve Uygulama Sadakati:** Sahnede bırakılan pin notlarını tek pakette ajana gönderip kod yazılmadan yalnız prototipi güncelleme; onay sonrası yazılan gerçek uygulamayı onaylı tasarımla perde kaydırıcısı üzerinden karşılaştırma.
-- **Sıfır Çalışma Zamanı Bağımlılığı ve Yerel Gizlilik:** Yalnız **Node.js `>= 22`** ile çalışır, dış npm paketi yoktur. Varsayılan olarak yalnız `127.0.0.1` üzerinde dinler (isteğe bağlı Tailscale), tek kullanımlık `/bootstrap?key=...` oturum bağlantısı kullanır. Tuval telemetri göndermez ve dış model çağrısı yapmaz.
+- **Sıfır Çalışma Zamanı Bağımlılığı ve Yerel Gizlilik:** Yalnız **Node.js `>= 22`** ile çalışır, dış npm paketi yoktur. `127.0.0.1` üzerinde dinler ve Tailscale aktifse doğrulanmış `100.64.0.0/10` Tailscale arayüzünü otomatik ekler (`--no-tailscale` veya `TUVAL_TAILSCALE=0` ile kapatılabilir; `0.0.0.0` asla dinlenmez), tek kullanımlık `/bootstrap?key=...` oturum bağlantısı kullanır. Tuval telemetri göndermez ve dış model çağrısı yapmaz.
 
 | Mobil Önizleme (Tam Genişlik 2x) | Mobil Katmanlar ve Kontroller |
 |---|---|

@@ -28,7 +28,7 @@ AI coding agents often modify dozens of files before you even agree on how the p
 - **Non-Destructive Design Layers & Locking:** Enable, disable, reorder, remove, or lock individual design changes. Layers are composed deterministically without extra LLM calls when possible, with conflict detection and Chromium runtime CSS override warnings.
 - **Artboard, State Variants & Shared Components:** View all pages together, switch UI states (e.g., *Default* vs. *Cart open*), and inspect which pages share components such as navigation bars or footers.
 - **Visual Revision Loop & Implementation Fidelity:** Send pinned notes back to the agent so it updates only the prototype before coding; after approval, compare the live implemented app against the approved design with a curtain slider.
-- **Zero Runtime Dependencies & Local-First Privacy:** Runs on **Node.js `>= 22`** with no external npm packages. Bound strictly to `127.0.0.1` by default (optional Tailscale listener), using single-use `/bootstrap?key=...` browser sessions. Tuval itself sends no telemetry and makes no external model calls.
+- **Zero Runtime Dependencies & Local-First Privacy:** Runs on **Node.js `>= 22`** with no external npm packages. Binds to `127.0.0.1` and automatically adds the verified `100.64.0.0/10` Tailscale interface when Tailscale is active (disable with `--no-tailscale` or `TUVAL_TAILSCALE=0`; never binds `0.0.0.0`), using single-use `/bootstrap?key=...` browser sessions. Tuval itself sends no telemetry and makes no external model calls.
 
 | Mobile Preview (Edge-to-Edge 2x) | Mobile Layers & Controls |
 |---|---|
