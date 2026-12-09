@@ -58,7 +58,7 @@ const TOOLS = [
   },
   {
     name: 'tuval_ek_oku',
-    description: 'Aktif projenin kullanici tarafindan yuklenmis dosya veya gorsel ekini salt-okunur okur (Markdown/TXT metin, PNG/JPEG/WebP gorsel). Yalniz bu oturumun projesine ait ekler okunabilir.',
+    description: 'Aktif projenin kullanici tarafindan yuklenmis dosya veya gorsel ekini salt-okunur okur (Markdown/TXT/PDF metin, PNG/JPEG/WebP gorsel). Yalniz bu oturumun projesine ait ekler okunabilir.',
     inputSchema: {
       type: 'object',
       additionalProperties: true,
@@ -67,6 +67,16 @@ const TOOLS = [
         session_id: sessionSchema,
         attachment_id: { type: 'string', pattern: '^att-[a-f0-9]{16}$', description: 'Proje ek kimligi (or. att-0123456789abcdef).' },
       },
+    },
+  },
+  {
+    name: 'tuval_proje_baglami',
+    description: 'Aktif projenin gereksinimlerini, ek listesini ve onceki ajan oturumunun tam tasarim kararlarini, ekranlarini ve kilitli katmanlarini salt-okunur devralir. Onay yetkisi vermez.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: true,
+      required: ['session_id'],
+      properties: { session_id: sessionSchema },
     },
   },
 ];
@@ -131,10 +141,55 @@ async function callTool(params, signal) {
   const args = params.arguments;
   const invalid = schemaError(args, tool.inputSchema, 'Girdi');
   if (invalid) return toolResult({ status: 'error', text: invalid });
+  if (tool.name === 'tuval_proje_baglami') {
+    let r;
+    try {
+      r = await request('GET', `/api/sessions/${encodeURIComponent(args.session_id)}/handoff`, undefined, {
+        timeoutMs: 10000,
+        headers: { 'x-tuval-cwd': cwd },
+      });
+    } catch (e) {
+      return toolResult({ status: 'error', text: 'Proje baglami alinamadi: ' + (e && e.message) }, args.session_id);
+    }
+    if (!r || r.status !== 200 || !r.json || !r.json.ok) {
+      const why = r ? ('HTTP ' + r.status + ': ' + String((r.json && r.json.error) || '')) : 'yanit yok';
+      return toolResult({ status: 'error', text: 'Proje baglami okunamadi (' + why + ').' }, args.session_id);
+    }
+    const { project: prj, previousSession: prev } = r.json;
+    const lines = [`Proje: ${prj.name} (${prj.id})` + (prj.purpose ? ` — ${prj.purpose}` : '')];
+    if (prj.requirements.length) {
+      lines.push(`Gereksinimler (${prj.requirements.length}):`);
+      for (const rq of prj.requirements) lines.push(`- ${rq.title}: ${String(rq.content || '').slice(0, 600)}`);
+    }
+    if (prj.attachments.length) {
+      lines.push(`Dosya/Gorsel Ekleri (${prj.attachments.length}):`);
+      for (const a of prj.attachments) lines.push(`- [${a.id}] ${a.name} (${a.mime}${a.note ? ' — ' + a.note : ''})`);
+    }
+    if (prev) {
+      lines.push(`Onceki oturum (${prev.id}, ${prev.agent}, revizyon ${prev.revision}, durum: ${prev.phase}): ${prev.summary}`);
+      if (prev.prototypePages.length) {
+        lines.push('Onceki tasarim ekranlari: ' + prev.prototypePages.map((pg) => `${pg.id} (${pg.title}${pg.stateLabel ? ' · ' + pg.stateLabel : ''})`).join(', '));
+      }
+      if (prev.layers.length) {
+        lines.push('Katmanlar: ' + prev.layers.map((l) => `${l.id}[${l.enabled ? 'acik' : 'kapali'}${l.locked ? ',kilitli' : ''}]`).join(', '));
+      }
+      if (prev.decisions.length) {
+        lines.push(`Onceki kararlar (${prev.decisions.length}):`);
+        for (const d of prev.decisions) lines.push(`- [${d.targetId}] (${d.status}) ${d.title}: ${d.text}`);
+      }
+    } else {
+      lines.push('Bu projede henuz onceki plan oturumu yok.');
+    }
+    const text = lines.join('\n');
+    return { isError: false, content: [{ type: 'text', text }], structuredContent: { status: 'ok', project: prj, previousSession: prev } };
+  }
   if (tool.name === 'tuval_ek_oku') {
     let r;
     try {
-      r = await request('GET', `/api/sessions/${encodeURIComponent(args.session_id)}/attachments/${encodeURIComponent(args.attachment_id)}`, undefined, { timeoutMs: 10000 });
+      r = await request('GET', `/api/sessions/${encodeURIComponent(args.session_id)}/attachments/${encodeURIComponent(args.attachment_id)}`, undefined, {
+        timeoutMs: 10000,
+        headers: { 'x-tuval-cwd': cwd },
+      });
     } catch (e) {
       return toolResult({ status: 'error', text: 'Ek okunamadi: ' + (e && e.message) }, args.session_id);
     }
@@ -144,6 +199,14 @@ async function callTool(params, signal) {
     }
     const att = r.json.attachment;
     const header = `Proje eki: ${att.name} (${att.id}, ${att.mime}, ${att.bytes} bayt)` + (att.note ? `\nAciklama: ${att.note}` : '');
+    if (att.mime === 'application/pdf') {
+      if (r.json.extracted && r.json.content) {
+        const text = header + (r.json.truncated ? '\n(Not: PDF metni 64 KB sinirinda kisaltildi.)' : '') + '\n\n' + String(r.json.content);
+        return { isError: false, content: [{ type: 'text', text }], structuredContent: { status: 'ok', attachment: att, extracted: true, text } };
+      }
+      const text = header + '\n(Bu PDF dosyasindan metin cikarilamadi — taranmis/gorsel PDF olabilir. Kullaniciya sayfa goruntusunu PNG/JPEG olarak eklemesini onerebilirsin.)';
+      return { isError: false, content: [{ type: 'text', text }], structuredContent: { status: 'ok', attachment: att, extracted: false, reason: r.json.reason || 'no-extractable-text' } };
+    }
     if (r.json.encoding === 'utf8') {
       const text = header + '\n\n' + String(r.json.content || '');
       return { isError: false, content: [{ type: 'text', text }], structuredContent: { status: 'ok', attachment: att, text } };
@@ -160,8 +223,8 @@ async function callTool(params, signal) {
     }
     return {
       isError: false,
-      content: [{ type: 'text', text: header + '\n(Ikili belge; base64 boyutu: ' + String(r.json.content || '').length + ' karakter)' }],
-      structuredContent: { status: 'ok', attachment: att, encoding: 'base64', content: String(r.json.content || '') },
+      content: [{ type: 'text', text: header + '\n(Ikili belge; icerik metin olarak okunamadi.)' }],
+      structuredContent: { status: 'ok', attachment: att },
     };
   }
   let submitted;

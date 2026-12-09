@@ -1660,16 +1660,75 @@ function createApp(o = {}) {
       save();
       return [200, { ok: true, attachment: saved.attachment, project: projectView(prj) }];
     }
-    if (m === 'GET' && (mt = p.match(/^\/api\/sessions\/([^/]+)\/attachments\/([^/]+)$/))) {
-      // Ajan yalniz KENDI oturumunun ait oldugu projenin eklerini salt-okunur okuyabilir (projeler arasi izolasyon).
+    if (m === 'GET' && (mt = p.match(/^\/api\/sessions\/([^/]+)\/handoff$/))) {
+      // Yeni ajanin ayni projedeki onceki tasarim, kararlar, kilitli katmanlar ve gereksinimleri devralmasi (salt-okunur).
+      // Onay yetkisi ASLA devredilmez. Cagiricinin x-tuval-cwd degeri oturumun projesine eslesmelidir.
       const s = model.sessions[mt[1]];
       if (!s || !s.projectId) return [404, { error: 'oturum yok' }];
+      const callerCwd = String(req.headers['x-tuval-cwd'] || url.searchParams.get('cwd') || '').trim();
+      if (!req.tuvalUi && (!callerCwd || proje.projectIdForCwd(callerCwd) !== s.projectId)) {
+        return [403, { error: 'proje_uyusmazligi', message: 'Baska bir projenin oturum/baglam bilgisine erisilemez.' }];
+      }
+      const prj = proje.PRJ_ID_RE.test(s.projectId) ? model.projects[s.projectId] : null;
+      if (!prj) return [404, { error: 'proje yok' }];
+      const siblings = Object.values(model.sessions)
+        .filter((x) => x && x.projectId === prj.id && x.id !== s.id && x.planSubmitted)
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      const prev = siblings[0] || null;
+      const prevDecisions = prev ? decisionsOf(prev.id).map((d) => ({
+        id: d.id, targetId: d.targetId, kind: d.kind, title: d.title, text: d.text, status: d.status,
+        files: (d.draw && d.draw.files) || [], state: curState(d),
+      })) : [];
+      const prevProto = prev && (prev.approvedPrototype || prev.prototype) ? (prev.approvedPrototype || prev.prototype) : null;
+      const prevPages = prevProto && Array.isArray(prevProto.pages) ? prevProto.pages.map((pg) => ({
+        id: pg.id, title: pg.title, path: pg.path || null, variantOf: pg.variantOf || null, stateLabel: pg.stateLabel || null,
+      })) : [];
+      const prevLayers = prev && prev.layerState ? layerView(prev.layerState) : null;
+      return [200, {
+        ok: true,
+        project: {
+          id: prj.id, name: prj.name, purpose: prj.purpose || '',
+          requirements: (prj.requirements || []).map((r) => ({ id: r.id, title: r.title, content: r.content, source: r.source, fileName: r.fileName })),
+          attachments: (prj.attachments || []).map((a) => ({ id: a.id, name: a.name, mime: a.mime, kind: a.kind, bytes: a.bytes, note: a.note || '' })),
+        },
+        previousSession: prev ? {
+          id: prev.id, agent: prev.agent, phase: phase(prev), revision: prev.revision,
+          approvedRevision: prev.approvedRevision, summary: prev.summary || '',
+          decisions: prevDecisions,
+          prototypePages: prevPages,
+          layers: prevLayers && Array.isArray(prevLayers.layers) ? prevLayers.layers.map((l) => ({ id: l.id, label: l.label, enabled: l.enabled, locked: l.locked })) : [],
+        } : null,
+      }];
+    }
+    if (m === 'GET' && (mt = p.match(/^\/api\/sessions\/([^/]+)\/attachments\/([^/]+)$/))) {
+      // Ajan yalniz KENDI oturumunun ait oldugu projenin eklerini salt-okunur okuyabilir (projeler arasi izolasyon).
+      // Cagiricinin x-tuval-cwd degeri oturumun projectId degeriyle birebir eslesmelidir (baska projenin session_id'si reddedilir).
+      const s = model.sessions[mt[1]];
+      if (!s || !s.projectId) return [404, { error: 'oturum yok' }];
+      const callerCwd = String(req.headers['x-tuval-cwd'] || url.searchParams.get('cwd') || '').trim();
+      if (!req.tuvalUi && (!callerCwd || proje.projectIdForCwd(callerCwd) !== s.projectId)) {
+        return [403, { error: 'proje_uyusmazligi', message: 'Baska bir projenin oturum kimligi ile ek okunamaz.' }];
+      }
       const prj = proje.PRJ_ID_RE.test(s.projectId) ? model.projects[s.projectId] : null;
       if (!prj) return [404, { error: 'proje yok' }];
       const loaded = proje.readAttachment(dir, prj, mt[2]);
       if (!loaded) return [404, { error: 'ek yok' }];
       const rec = loaded.record;
       const isText = rec.mime === 'text/markdown' || rec.mime === 'text/plain';
+      if (rec.mime === 'application/pdf') {
+        const pdf = proje.extractPdfText(loaded.filePath, loaded.data);
+        return [200, {
+          ok: true,
+          projectId: prj.id,
+          attachment: rec,
+          encoding: pdf.ok ? 'utf8' : 'none',
+          extracted: pdf.ok,
+          extractMethod: pdf.method || null,
+          truncated: Boolean(pdf.truncated),
+          content: pdf.ok ? pdf.text : '',
+          reason: pdf.ok ? null : (pdf.reason || 'no-extractable-text'),
+        }];
+      }
       return [200, {
         ok: true,
         projectId: prj.id,

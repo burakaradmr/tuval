@@ -5,6 +5,7 @@
 // - Yalniz dogrulanmis MIME + sihirli bayt (PNG/JPEG/WebP/PDF) veya duz metin (MD/TXT) kabul edilir; SVG/HTML/calistirilabilir dosya REDDEDILIR.
 // - Dosya boyut siniri: ek basina en cok 5 MB, proje basina en cok 25 ek; gereksinim basina en cok 128 KB.
 const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { redact } = require('./common');
@@ -17,6 +18,7 @@ const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 const MAX_ATTACHMENTS_PER_PROJECT = 25;
 const MAX_REQUIREMENTS_PER_PROJECT = 50;
 const MAX_REQUIREMENT_CHARS = 128 * 1024;
+const MAX_PDF_TEXT_CHARS = 64 * 1024;
 
 const ALLOWED_MIMES = Object.freeze({
   'image/png': { ext: '.png', kind: 'image' },
@@ -204,10 +206,57 @@ function readAttachment(dataDir, project, attId) {
     const st = fs.lstatSync(filePath);
     if (!st.isFile() || st.isSymbolicLink()) return null;
     const data = fs.readFileSync(filePath);
-    return { record: rec, data };
+    return { record: rec, data, filePath };
   } catch {
     return null;
   }
+}
+
+// PDF metin cikarma: once guvenli `pdftotext` (kabuksuz execFileSync, sabit argumanlar, 5 sn sinir),
+// yoksa basit sikistirilmamis PDF metin operatorleri yedegi. Taranmis/gorsel PDF'te bos doner (uydurmaz).
+function extractPdfTextFallback(buf) {
+  if (!Buffer.isBuffer(buf)) return '';
+  const raw = buf.toString('latin1');
+  const out = [];
+  const re = /\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*Tj/g;
+  let m;
+  while ((m = re.exec(raw)) !== null) {
+    const piece = m[1]
+      .replace(/\\n/g, '\n')
+      .replace(/\\r/g, '\r')
+      .replace(/\\t/g, '\t')
+      .replace(/\\\(/g, '(')
+      .replace(/\\\)/g, ')')
+      .replace(/\\\\/g, '\\')
+      .trim();
+    if (piece) out.push(piece);
+    if (out.length > 2000) break;
+  }
+  return out.join('\n').trim();
+}
+
+function extractPdfText(filePath, buf, opts = {}) {
+  const exec = opts.execFileSync || execFileSync;
+  if (typeof filePath === 'string' && filePath) {
+    try {
+      const txt = String(exec('pdftotext', ['-enc', 'UTF-8', '-q', filePath, '-'], {
+        encoding: 'utf8',
+        timeout: 5000,
+        maxBuffer: 256 * 1024,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }) || '').trim();
+      if (txt) {
+        const clipped = txt.length > MAX_PDF_TEXT_CHARS;
+        return { ok: true, method: 'pdftotext', text: clipped ? txt.slice(0, MAX_PDF_TEXT_CHARS) : txt, truncated: clipped };
+      }
+    } catch { /* pdftotext yok veya hata -> yedek */ }
+  }
+  const fb = extractPdfTextFallback(buf);
+  if (fb) {
+    const clipped = fb.length > MAX_PDF_TEXT_CHARS;
+    return { ok: true, method: 'fallback', text: clipped ? fb.slice(0, MAX_PDF_TEXT_CHARS) : fb, truncated: clipped };
+  }
+  return { ok: false, reason: 'no-extractable-text', text: '' };
 }
 
 function deleteAttachment(dataDir, project, attId) {
@@ -275,6 +324,7 @@ module.exports = {
   validateMagicBytes,
   saveAttachment,
   readAttachment,
+  extractPdfText,
   deleteAttachment,
   deleteProjectAttachments,
   addRequirement,

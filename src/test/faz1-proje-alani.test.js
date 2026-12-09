@@ -246,8 +246,59 @@ test('MCP tuval_ek_oku: ajan kendi projesindeki PNG gorselini ve MD belgesini ok
   assert.equal(rMd.isError, false);
   assert.match(rMd.content[0].text, /VIP musteri etiketi/);
 
-  // 3) WhatsApp Workspace ajani Berber CRM ekini OKUYAMAZ (404 proje izolasyonu)
+  // 3) PDF eki: metin iceren PDF okunur; taranmis/bos PDF dürüstçe raporlanir
+  const textPdf = '%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj\n4 0 obj << /Length 55 >> stream\nBT /F1 12 Tf 20 100 Td (Berber CRM VIP Tarifesi 450 TL) Tj ET\nendstream endobj\n5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n';
+  const pdfAtt = (await request('POST', `/api/projects/${crmPrj.id}/attachments`, {
+    name: 'tarife.pdf', mime: 'application/pdf', dataBase64: Buffer.from(textPdf, 'latin1').toString('base64'),
+  }, { baseUrl, token: UI })).json.attachment;
+  const rPdf = (await rpc('tools/call', { name: 'tuval_ek_oku', arguments: { session_id: 's-crm', attachment_id: pdfAtt.id } })).result;
+  assert.equal(rPdf.isError, false);
+  assert.equal(rPdf.structuredContent.extracted, true);
+  assert.match(rPdf.content[0].text, /Berber CRM VIP Tarifesi 450 TL/);
+
+  const emptyPdf = '%PDF-1.4\n1 0 obj <<>> endobj\n%%EOF\n';
+  const emptyPdfAtt = (await request('POST', `/api/projects/${crmPrj.id}/attachments`, {
+    name: 'taranmis.pdf', mime: 'application/pdf', dataBase64: Buffer.from(emptyPdf, 'latin1').toString('base64'),
+  }, { baseUrl, token: UI })).json.attachment;
+  const rEmptyPdf = (await rpc('tools/call', { name: 'tuval_ek_oku', arguments: { session_id: 's-crm', attachment_id: emptyPdfAtt.id } })).result;
+  assert.equal(rEmptyPdf.isError, false);
+  assert.equal(rEmptyPdf.structuredContent.extracted, false);
+  assert.match(rEmptyPdf.content[0].text, /metin cikarilamadi/);
+
+  // 4) Guvenlik: baska projenin session_id'sini kullanarak ek okuma (MCP cwd=crmDir ama session_id=s-wa -> 403 proje_uyusmazligi)
   const rCross = (await rpc('tools/call', { name: 'tuval_ek_oku', arguments: { session_id: 's-wa', attachment_id: pngAtt.id } })).result;
   assert.equal(rCross.isError, true);
-  assert.match(rCross.content[0].text, /HTTP 404/);
+  assert.match(rCross.content[0].text, /HTTP 403/);
+
+  // Dogrudan API: x-tuval-cwd olmadan veya yanlis proje cwd'si ile baska projenin session_id'si -> 403 proje_uyusmazligi
+  const rawNoCwd = await request('GET', `/api/sessions/s-crm/attachments/${pngAtt.id}`, undefined, { baseUrl, token: AGENT });
+  assert.equal(rawNoCwd.status, 403);
+  const rawWrongCwd = await request('GET', `/api/sessions/s-crm/attachments/${pngAtt.id}`, undefined, {
+    baseUrl, token: AGENT, headers: { 'x-tuval-cwd': waDir },
+  });
+  assert.equal(rawWrongCwd.status, 403);
+
+  // 5) Gercek ajan devri (tuval_proje_baglami): onceki oturumun kararlarini, ekranlarini ve gereksinimlerini tam devralir
+  await request('POST', `/api/projects/${crmPrj.id}/requirements`, {
+    title: 'VIP Musteri Kurali', content: 'VIP musterilere ozel altin rozet gosterilir.', source: 'manual',
+  }, { baseUrl, token: UI });
+  await request('POST', '/api/plan', {
+    session_id: 's-crm',
+    cwd: crmDir,
+    summary: 'Berber CRM ilk tasarim',
+    prototype: { css: 'body{margin:0}', pages: [{ id: 'randevu', title: 'Randevu', path: '/index.html', html: '<h1 data-tuval="baslik">Randevular</h1>' }] },
+    items: [{ id: 'baslik', kind: 'component', title: 'Randevu Basligi', text: 'Bugunku randevular ustte gorunur.', files: ['index.html'] }],
+  }, { baseUrl, token: AGENT });
+  await request('POST', '/api/session', { session_id: 's-crm-devir-2', agent: 'codex', cwd: crmDir, prompt: 'devam et' }, { baseUrl, token: AGENT });
+  const rHandoff = (await rpc('tools/call', { name: 'tuval_proje_baglami', arguments: { session_id: 's-crm-devir-2' } })).result;
+  assert.equal(rHandoff.isError, false);
+  assert.equal(rHandoff.structuredContent.previousSession.id, 's-crm');
+  assert.equal(rHandoff.structuredContent.previousSession.decisions.length, 1);
+  assert.equal(rHandoff.structuredContent.previousSession.prototypePages[0].id, 'randevu');
+  assert.match(rHandoff.content[0].text, /Bugunku randevular ustte gorunur/);
+  assert.match(rHandoff.content[0].text, /VIP Musteri Kurali/);
+  // Baska projenin oturumu icin tuval_proje_baglami -> 403
+  const rCrossHandoff = (await rpc('tools/call', { name: 'tuval_proje_baglami', arguments: { session_id: 's-wa' } })).result;
+  assert.equal(rCrossHandoff.isError, true);
+  assert.match(rCrossHandoff.content[0].text, /HTTP 403/);
 });
