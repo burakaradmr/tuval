@@ -21,7 +21,7 @@ const BRIDGE_TIMEOUT_MS = Math.max(2000, Math.min(Number(process.env.TUVAL_BRIDG
 //   "tuval_tuval" : `tuval init --agy` ile kurulan proje eklentisi (.agents/plugins/tuval): agy eklenti sunucusunu
 //                   "<eklenti>_<sunucu>" olarak adlandirir.
 const TUVAL_SERVERS = new Set(['tuval', 'tuval_tuval']);
-const EAGER_PLAN_RE = /^mcp_(?:(?:plugin_tuval_)?tuval__?tuval_(?:plan|bekle)|_tuval_(?:plan|bekle))$/;
+const EAGER_PLAN_RE = /^mcp_(?:(?:plugin_tuval_)?tuval__?tuval_(?:plan|bekle|ek_oku|proje_baglami)|_tuval_(?:plan|bekle|ek_oku|proje_baglami))$/;
 
 const READONLY_TOOLS = new Set([
   'read_file',
@@ -208,7 +208,7 @@ function mapToolCall(toolCall) {
     const mcpArgs = args.Arguments && typeof args.Arguments === 'object' && !Array.isArray(args.Arguments)
       ? args.Arguments
       : {};
-    if (TUVAL_SERVERS.has(server) && (toolName === 'tuval_plan' || toolName === 'tuval_bekle')) {
+    if (TUVAL_SERVERS.has(server) && (toolName === 'tuval_plan' || toolName === 'tuval_bekle' || toolName === 'tuval_ek_oku' || toolName === 'tuval_proje_baglami')) {
       return {
         gated: true,
         isPlanTool: true,

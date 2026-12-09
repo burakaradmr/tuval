@@ -31,10 +31,10 @@ const READONLY_TOOLS = new Set([
   'read', 'glob', 'grep', 'find', 'ls', 'todo', 'wait', 'lsp', 'web_search', 'ask', 'view',
 ]);
 // Tuval'in kendi plan araclari (mcp__tuval_plan / mcp__tuval_bekle) kapi disi (oturum kimligi dogrulanarak).
-const PLAN_TOOL = /^mcp__tuval_(?:plan|bekle)$/;
+const PLAN_TOOL = /^mcp__tuval_(?:plan|bekle|ek_oku|proje_baglami)$/;
 
 // omp, MCP araclarini write araciyla xd://<arac> yazarak cagirir; Tuval'in kendi plan araci kapi disi.
-const PLAN_DEVICE = /^xd:\/\/mcp__tuval_(?:plan|bekle)$/;
+const PLAN_DEVICE = /^xd:\/\/mcp__tuval_(?:plan|bekle|ek_oku|proje_baglami)$/;
 function planDevice(file) { return typeof file === 'string' && PLAN_DEVICE.test(file); }
 function validPlanDeviceSession(content, sid) {
   if (!sid || typeof sid !== 'string' || !/^[\w.\-:]{1,100}$/.test(sid)) return false;

@@ -120,7 +120,7 @@ test('MCP initialize, iki arac, tam JSON Schema ve bildirim sessizligi', async (
   c.notify('tools/call', { name: 'tuval_plan', arguments: { session_id: 'NOTIFICATION', items: items() } });
   const listed = await c.rpc('tools/list');
   const tools = listed.result.tools;
-  assert.deepEqual(tools.map((x) => x.name), ['tuval_plan', 'tuval_bekle']);
+  assert.deepEqual(tools.map((x) => x.name), ['tuval_plan', 'tuval_bekle', 'tuval_ek_oku', 'tuval_proje_baglami']);
   for (const tool of tools) {
     assert.equal(tool.inputSchema.type, 'object');
     assert.equal(tool.inputSchema.additionalProperties, true);

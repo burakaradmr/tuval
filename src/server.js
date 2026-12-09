@@ -12,6 +12,7 @@ const prototip = require('./prototip');
 const onizleme = require('./onizleme');
 const tarayici = require('./tarayici');
 const uzak = require('./uzak');
+const proje = require('./proje');
 const { uygulamaOzeti } = require('./uygulama');
 const { planRisk } = require('./risk');
 const { ozetle } = require('./metrics');
@@ -127,6 +128,13 @@ function createApp(o = {}) {
   // siradan anahtar olmali; nesne prototipine eriserek baska oturumu etkileyemez.
   model.sessions = Object.assign(Object.create(null), model.sessions);
   model.decisions = Object.assign(Object.create(null), model.decisions);
+  model.projects = Object.assign(Object.create(null), model.projects);
+  const migratedProjects = proje.migrateProjects(model);
+  for (const prj of Object.values(model.projects)) {
+    if (prj && proje.PRJ_ID_RE.test(prj.id) && typeof fs.existsSync === 'function' && fs.existsSync(dir)) {
+      try { proje.ensureProjectKey(dir, prj.id); } catch { /* yok */ }
+    }
+  }
   // seq yalniz save() ile diske gider; kapanmadan once kaydedilmemis olaylar varsa tekrar etmesin.
   model.seq = Math.max(model.seq || 0, ...events.map((e) => e.seq || 0));
   // Karar kimligi sayaci proje genelinde tekildir (oturum kimliginin ilk 8 karakteri cakisabilir).
@@ -183,7 +191,7 @@ function createApp(o = {}) {
         isaret(sid, 'revoke_recovered', e); degisti = true;
       }
     }
-    if (degisti || aday.length) save();
+    if (degisti || aday.length || migratedProjects) save();
   })();
 
   const waiters = new Map(); // id -> {sid,res,tool,summary,tool_use_id,created,timer}
@@ -202,16 +210,71 @@ function createApp(o = {}) {
 
   function ensureSession(sid, cwd) {
     if (!model.sessions[sid]) {
+      const prj = proje.ensureProject(model, cwd);
+      if (typeof fs.existsSync === 'function' && fs.existsSync(dir)) { try { proje.ensureProjectKey(dir, prj.id); } catch { /* yok */ } }
       model.sessions[sid] = {
-        id: sid, projectId: model.project.id, agent: 'claude-code', cwd: cwd ? clip(redact(cwd), 300) : null,
+        id: sid, projectId: prj.id, agent: 'claude-code', cwd: cwd ? clip(redact(cwd), 300) : null,
         // Oturum koku: ilk gorulen klasor (UserPromptSubmit). Dosya kapsami buna gore hesaplanir;
         // Claude'un kabugu sonradan alt klasore (ornegin web/) gecse de degismez (kosu 13 bulgusu).
         cwdRaw: typeof cwd === 'string' && cwd ? cwd.slice(0, 400) : undefined,
         createdAt: new Date().toISOString(), planSubmitted: false, planHash: null, status: 'no_plan',
         revision: 0, approvedRevision: null, deliveredRevision: null, resumedRevision: null, nextDec: 1,
       };
+      prj.updatedAt = model.sessions[sid].createdAt;
+    } else if (!model.sessions[sid].projectId || !model.projects[model.sessions[sid].projectId]) {
+      const prj = proje.ensureProject(model, model.sessions[sid].cwdRaw || model.sessions[sid].cwd || cwd);
+      model.sessions[sid].projectId = prj.id;
     }
     return model.sessions[sid];
+  }
+  function projectView(prj) {
+    const sess = Object.values(model.sessions)
+      .filter((s) => s && s.projectId === prj.id)
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    const latest = sess[0] || null;
+    const awaitingCount = sess.filter((s) => phase(s) === 'awaiting_approval').length;
+    return {
+      id: prj.id,
+      name: prj.name,
+      cwd: prj.cwd || null,
+      purpose: prj.purpose || '',
+      archived: Boolean(prj.archived),
+      createdAt: prj.createdAt,
+      updatedAt: prj.updatedAt || prj.createdAt,
+      requirements: Array.isArray(prj.requirements) ? prj.requirements : [],
+      attachments: Array.isArray(prj.attachments) ? prj.attachments : [],
+      sessionCount: sess.length,
+      awaitingCount,
+      latestSessionId: latest ? latest.id : null,
+      activeRevision: latest ? latest.revision : 0,
+      latestPhase: latest ? phase(latest) : 'no_plan',
+    };
+  }
+  function projectListView() {
+    return Object.values(model.projects)
+      .filter(Boolean)
+      .map(projectView)
+      .sort((a, b) => {
+        if (a.archived !== b.archived) return a.archived ? 1 : -1;
+        return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+      });
+  }
+  function projectContextForAgent(s) {
+    const prj = s && s.projectId ? model.projects[s.projectId] : null;
+    if (!prj) return null;
+    const siblings = Object.values(model.sessions)
+      .filter((x) => x && x.projectId === prj.id && x.id !== s.id && x.planSubmitted)
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    const prev = siblings[0] || null;
+    return {
+      id: prj.id,
+      name: prj.name,
+      purpose: prj.purpose || '',
+      requirementsCount: Array.isArray(prj.requirements) ? prj.requirements.length : 0,
+      requirements: (prj.requirements || []).slice(0, 10).map((r) => ({ id: r.id, title: r.title })),
+      attachments: (prj.attachments || []).slice(0, 15).map((a) => ({ id: a.id, name: a.name, mime: a.mime, kind: a.kind, note: a.note || '' })),
+      previousSession: prev ? { id: prev.id, phase: phase(prev), revision: prev.revision, summary: clip(prev.summary || '', 160) } : null,
+    };
   }
   // Kanca gozlemi (S9 canli bulgusu B2): Codex guvenilmemis kancalari hic calistirmaz, uyari da vermez. Uyari YALNIZ
   // gercek bir PreToolUse gozlemiyle kalkar: kapi istegi (/api/gate) ya da kapinin muaf yollarda gonderdigi
@@ -710,7 +773,7 @@ function createApp(o = {}) {
       held.push({ tool: 'plan.js', summary: 'Ajan kod yazmadan once onayini bekliyor', tool_use_id: '', created: Date.now() });
     }
     return {
-      id: s.id, agent: s.agent, cwd: s.cwd, createdAt: s.createdAt, phase: phase(s), revision: s.revision, written: writtenInSession(s.id),
+      id: s.id, projectId: s.projectId || 'prj-default', agent: s.agent, cwd: s.cwd, createdAt: s.createdAt, phase: phase(s), revision: s.revision, written: writtenInSession(s.id),
       approvedRevision: s.approvedRevision, deliveredRevision: s.deliveredRevision, waitTimeouts: s.consecWaitTimeouts || 0, summary: s.summary || '', rejectReason: s.status === 'rejected' ? (s.rejectReason || '') : '',
       decisions: decisionsOf(s.id),
       prototype: s.prototype ? { hash: s.prototype.hash, at: s.prototype.at, revision: s.prototype.revision || null, pages: s.prototype.pages } : null,
@@ -768,14 +831,17 @@ function createApp(o = {}) {
   }
 
   const api = {
-    'POST /api/session': (b) => {
+    'POST /api/session': (b, req) => {
       if (!ID_RE.test(b.session_id || '')) return [400, { error: 'session_id gecersiz' }];
       const s = ensureSession(b.session_id, b.cwd);
       ajanEtiketle(s, b.agent);
       s.consecWaitTimeouts = 0; // kullanicinin yeni mesaji
       addEvent(s.id, 'prompt_submit', { prompt: clip(redact(b.prompt || ''), 200) });
       save();
-      return [200, { ok: true, phase: phase(s), access: accessInfo() }];
+      const expectedKey = proje.readProjectKey(dir, s.projectId);
+      const givenKey = req && req.headers ? String(req.headers['x-tuval-project-key'] || '').trim() : '';
+      const canSeeProject = Boolean((req && req.tuvalUi) || (expectedKey && matches(givenKey, expectedKey)));
+      return [200, { ok: true, phase: phase(s), access: accessInfo(), project: canSeeProject ? projectContextForAgent(s) : null }];
     },
     'POST /api/plan': (b) => {
       if (!ID_RE.test(b.session_id || '')) return [400, { error: 'session_id gecersiz' }];
@@ -1494,10 +1560,226 @@ function createApp(o = {}) {
       return [200, {
         project: model.project, now: new Date().toISOString(), settings: { strictBash },
         browser: browserInfo(),
+        projects: projectListView(),
         sessions: Object.values(model.sessions).map(sessionView).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
         queue: [...waiters.values()].map((w) => ({ session_id: w.sid, tool: w.tool, summary: w.summary, since: new Date(w.created).toISOString() })),
         events: events.slice(-300),
       }];
+    }
+    if (m === 'POST' && p === '/api/projects') {
+      if (!req.tuvalUi) return UI_ONLY;
+      const cwdIn = typeof body.cwd === 'string' ? body.cwd.trim() : '';
+      if (!cwdIn) return [400, { error: 'Proje klasoru (cwd) zorunlu' }];
+      if (cwdIn.length > 400 || cwdIn.includes('\0') || !path.isAbsolute(cwdIn)) return [400, { error: 'Proje klasoru gecerli bir mutlak yol olmali' }];
+      const absCwd = path.resolve(cwdIn);
+      if (body.createDir === true) {
+        try { fs.mkdirSync(absCwd, { recursive: true }); } catch (e) {
+          return [400, { error: 'Klasor olusturulamadi: ' + clip(e && e.message, 120) }];
+        }
+      }
+      let st;
+      try { st = fs.statSync(absCwd); } catch {
+        return [400, { error: 'Proje klasoru bulunamadi (olusturmak icin createDir: true gonderin)' }];
+      }
+      if (!st.isDirectory()) return [400, { error: 'Verilen yol bir klasor olmali' }];
+      const prj = proje.ensureProject(model, absCwd, {
+        name: typeof body.name === 'string' ? body.name : '',
+        purpose: typeof body.purpose === 'string' ? body.purpose : '',
+      });
+      if (typeof fs.existsSync === 'function' && fs.existsSync(dir)) { try { proje.ensureProjectKey(dir, prj.id); } catch { /* yok */ } }
+      prj.archived = false;
+      prj.updatedAt = new Date().toISOString();
+      let markerCreated = false;
+      if (body.enableMarker === true) {
+        const mark = path.join(absCwd, '.tuval');
+        if (!fs.existsSync(mark)) {
+          try {
+            fs.writeFileSync(mark, '# Bu projede Tuval karar kapisi etkin. Kapatmak icin: tuval off\n', { flag: 'wx', encoding: 'utf8' });
+            markerCreated = true;
+          } catch { /* mevcutsa dokunma */ }
+        }
+      }
+      addEvent('_project', 'project_upserted', { project_id: prj.id, name: clip(prj.name, 80), marker_created: markerCreated });
+      save();
+      return [200, { ok: true, project: projectView(prj), markerCreated }];
+    }
+    if (m === 'PATCH' && (mt = p.match(/^\/api\/projects\/([^/]+)$/))) {
+      if (!req.tuvalUi) return UI_ONLY;
+      const pid = mt[1];
+      const prj = proje.PRJ_ID_RE.test(pid) ? model.projects[pid] : null;
+      if (!prj) return [404, { error: 'proje yok' }];
+      if (typeof body.name === 'string' && body.name.trim()) prj.name = clip(body.name.trim(), 100);
+      if (typeof body.purpose === 'string') prj.purpose = clip(body.purpose.trim(), 600);
+      if (typeof body.archived === 'boolean') prj.archived = body.archived;
+      prj.updatedAt = new Date().toISOString();
+      addEvent('_project', 'project_updated', { project_id: prj.id, archived: Boolean(prj.archived) });
+      save();
+      return [200, { ok: true, project: projectView(prj) }];
+    }
+    if (m === 'DELETE' && (mt = p.match(/^\/api\/projects\/([^/]+)$/))) {
+      if (!req.tuvalUi) return UI_ONLY;
+      const pid = mt[1];
+      const prj = proje.PRJ_ID_RE.test(pid) ? model.projects[pid] : null;
+      if (!prj) return [404, { error: 'proje yok' }];
+      const awaiting = Object.values(model.sessions).some((s) => s && s.projectId === pid && phase(s) === 'awaiting_approval');
+      if (awaiting && body.force !== true) {
+        return [409, { error: 'aktif_onay_var', message: 'Onay bekleyen oturumu olan proje dogrudan silinemez; once arsivleyin veya force: true kullanin.' }];
+      }
+      if (!prj.archived && body.force !== true) {
+        return [409, { error: 'once_arsivle', message: 'Silme ve arsiv ayri islemlerdir; once arsivleyin veya force: true kullanin.' }];
+      }
+      for (const s of Object.values(model.sessions)) {
+        if (s && s.projectId === pid) {
+          for (const d of Object.values(model.decisions)) {
+            if (d && d.sessionId === s.id) delete model.decisions[d.id];
+          }
+          delete model.sessions[s.id];
+        }
+      }
+      proje.deleteProjectAttachments(dir, pid);
+      proje.deleteProjectKey(dir, pid);
+      delete model.projects[pid];
+      addEvent('_project', 'project_deleted', { project_id: pid });
+      save();
+      return [200, { ok: true, deleted: pid }];
+    }
+    if (m === 'POST' && (mt = p.match(/^\/api\/projects\/([^/]+)\/requirements$/))) {
+      if (!req.tuvalUi) return UI_ONLY;
+      const prj = proje.PRJ_ID_RE.test(mt[1]) ? model.projects[mt[1]] : null;
+      if (!prj) return [404, { error: 'proje yok' }];
+      const resReq = proje.addRequirement(prj, body);
+      if (resReq.error) return [400, { error: resReq.error }];
+      addEvent('_project', 'requirement_added', { project_id: prj.id, req_id: resReq.requirement.id });
+      save();
+      return [200, { ok: true, requirement: resReq.requirement, project: projectView(prj) }];
+    }
+    if (m === 'DELETE' && (mt = p.match(/^\/api\/projects\/([^/]+)\/requirements\/([^/]+)$/))) {
+      if (!req.tuvalUi) return UI_ONLY;
+      const prj = proje.PRJ_ID_RE.test(mt[1]) ? model.projects[mt[1]] : null;
+      if (!prj) return [404, { error: 'proje yok' }];
+      if (!proje.deleteRequirement(prj, mt[2])) return [404, { error: 'gereksinim yok' }];
+      save();
+      return [200, { ok: true, project: projectView(prj) }];
+    }
+    if (m === 'POST' && (mt = p.match(/^\/api\/projects\/([^/]+)\/attachments$/))) {
+      if (!req.tuvalUi) return UI_ONLY;
+      const prj = proje.PRJ_ID_RE.test(mt[1]) ? model.projects[mt[1]] : null;
+      if (!prj) return [404, { error: 'proje yok' }];
+      const saved = proje.saveAttachment(dir, prj, body);
+      if (saved.error) return [400, { error: saved.error }];
+      addEvent('_project', 'attachment_added', { project_id: prj.id, att_id: saved.attachment.id, mime: saved.attachment.mime, bytes: saved.attachment.bytes });
+      save();
+      return [200, { ok: true, attachment: saved.attachment, project: projectView(prj) }];
+    }
+    if (m === 'GET' && (mt = p.match(/^\/api\/sessions\/([^/]+)\/handoff$/))) {
+      // Yeni ajanin ayni projedeki onceki tasarim, kararlar, kilitli katmanlar ve gereksinimleri devralmasi (salt-okunur).
+      // Yetkilendirme istemcinin degistirebilecegi x-tuval-cwd ile DEGIL, kriptografik proje anahtari (x-tuval-project-key) ile yapilir.
+      const s = model.sessions[mt[1]];
+      if (!s || !s.projectId) return [404, { error: 'oturum yok' }];
+      if (!req.tuvalUi) {
+        const expectedKey = proje.readProjectKey(dir, s.projectId);
+        const givenKey = String(req.headers['x-tuval-project-key'] || '').trim();
+        if (!expectedKey || !matches(givenKey, expectedKey)) {
+          return [403, { error: 'proje_anahtari_gecersiz', message: 'Bu oturumun projesine ait gecerli proje anahtari (x-tuval-project-key) gerekli.' }];
+        }
+      }
+      const prj = proje.PRJ_ID_RE.test(s.projectId) ? model.projects[s.projectId] : null;
+      if (!prj) return [404, { error: 'proje yok' }];
+      const siblings = Object.values(model.sessions)
+        .filter((x) => x && x.projectId === prj.id && x.id !== s.id && x.planSubmitted)
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      const prev = siblings[0] || null;
+      const prevDecisions = prev ? decisionsOf(prev.id).map((d) => ({
+        id: d.id, targetId: d.targetId, kind: d.kind, title: d.title, text: d.text, status: d.status,
+        files: (d.draw && d.draw.files) || [], state: curState(d),
+      })) : [];
+      const prevProto = prev && (prev.approvedPrototype || prev.prototype) ? (prev.approvedPrototype || prev.prototype) : null;
+      const prevPages = prevProto && Array.isArray(prevProto.pages) ? prevProto.pages.map((pg) => ({
+        id: pg.id, title: pg.title, path: pg.path || null, variantOf: pg.variantOf || null, stateLabel: pg.stateLabel || null,
+      })) : [];
+      const prevLayers = prev && prev.layerState ? layerView(prev.layerState) : null;
+      return [200, {
+        ok: true,
+        project: {
+          id: prj.id, name: prj.name, purpose: prj.purpose || '',
+          requirements: (prj.requirements || []).map((r) => ({ id: r.id, title: r.title, content: r.content, source: r.source, fileName: r.fileName })),
+          attachments: (prj.attachments || []).map((a) => ({ id: a.id, name: a.name, mime: a.mime, kind: a.kind, bytes: a.bytes, note: a.note || '' })),
+        },
+        previousSession: prev ? {
+          id: prev.id, agent: prev.agent, phase: phase(prev), revision: prev.revision,
+          approvedRevision: prev.approvedRevision, summary: prev.summary || '',
+          decisions: prevDecisions,
+          prototypePages: prevPages,
+          layers: prevLayers && Array.isArray(prevLayers.layers) ? prevLayers.layers.map((l) => ({ id: l.id, label: l.label, enabled: l.enabled, locked: l.locked })) : [],
+        } : null,
+      }];
+    }
+    if (m === 'GET' && (mt = p.match(/^\/api\/sessions\/([^/]+)\/attachments\/([^/]+)$/))) {
+      // Ajan yalniz KENDI projesinin kriptografik anahtariyla (x-tuval-project-key) o projenin eklerini salt-okunur okuyabilir.
+      const s = model.sessions[mt[1]];
+      if (!s || !s.projectId) return [404, { error: 'oturum yok' }];
+      if (!req.tuvalUi) {
+        const expectedKey = proje.readProjectKey(dir, s.projectId);
+        const givenKey = String(req.headers['x-tuval-project-key'] || '').trim();
+        if (!expectedKey || !matches(givenKey, expectedKey)) {
+          return [403, { error: 'proje_anahtari_gecersiz', message: 'Baska bir projenin oturum kimligi ile ek okunamaz; gecerli proje anahtari gerekli.' }];
+        }
+      }
+      const prj = proje.PRJ_ID_RE.test(s.projectId) ? model.projects[s.projectId] : null;
+      if (!prj) return [404, { error: 'proje yok' }];
+      const loaded = proje.readAttachment(dir, prj, mt[2]);
+      if (!loaded) return [404, { error: 'ek yok' }];
+      const rec = loaded.record;
+      const isText = rec.mime === 'text/markdown' || rec.mime === 'text/plain';
+      if (rec.mime === 'application/pdf') {
+        const pdf = proje.extractPdfText(loaded.filePath, loaded.data);
+        return [200, {
+          ok: true,
+          projectId: prj.id,
+          attachment: rec,
+          encoding: pdf.ok ? 'utf8' : 'none',
+          extracted: pdf.ok,
+          extractMethod: pdf.method || null,
+          truncated: Boolean(pdf.truncated),
+          content: pdf.ok ? pdf.text : '',
+          reason: pdf.ok ? null : (pdf.reason || 'no-extractable-text'),
+        }];
+      }
+      return [200, {
+        ok: true,
+        projectId: prj.id,
+        attachment: rec,
+        encoding: isText ? 'utf8' : 'base64',
+        content: isText ? loaded.data.toString('utf8') : loaded.data.toString('base64'),
+      }];
+    }
+    if (m === 'GET' && (mt = p.match(/^\/api\/projects\/([^/]+)\/attachments\/([^/.]+)(?:\.img)?$/))) {
+      if (!req.tuvalUi) return UI_ONLY;
+      const prj = proje.PRJ_ID_RE.test(mt[1]) ? model.projects[mt[1]] : null;
+      if (!prj) return [404, { error: 'proje yok' }];
+      const loaded = proje.readAttachment(dir, prj, mt[2]);
+      if (!loaded) return [404, { error: 'ek yok' }];
+      // Dar goruntu cerezi yalniz gorsel (.img) uclari icin gecerli; belge ekleri tam UI basligi (x-tuval-ui) ister.
+      if (p.endsWith('.img') && loaded.record.kind !== 'image') return [403, { error: 'yalniz_gorsel' }];
+      const disp = loaded.record.kind === 'image' ? 'inline' : `attachment; filename="${loaded.record.name.replace(/["\\\r\n]/g, '_')}"`;
+      res.writeHead(200, {
+        'content-type': loaded.record.mime,
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+        'content-security-policy': "default-src 'none'",
+        'content-disposition': disp,
+      });
+      res.end(loaded.data);
+      return null;
+    }
+    if (m === 'DELETE' && (mt = p.match(/^\/api\/projects\/([^/]+)\/attachments\/([^/]+)$/))) {
+      if (!req.tuvalUi) return UI_ONLY;
+      const prj = proje.PRJ_ID_RE.test(mt[1]) ? model.projects[mt[1]] : null;
+      if (!prj) return [404, { error: 'proje yok' }];
+      if (!proje.deleteAttachment(dir, prj, mt[2])) return [404, { error: 'ek yok' }];
+      addEvent('_project', 'attachment_deleted', { project_id: prj.id, att_id: mt[2] });
+      save();
+      return [200, { ok: true, project: projectView(prj) }];
     }
     if (m === 'GET' && (mt = p.match(/^\/api\/sessions\/([^/]+)$/))) {
       const s = model.sessions[mt[1]]; return s ? [200, sessionView(s)] : [404, { error: 'oturum yok' }];
@@ -1831,7 +2113,7 @@ function createApp(o = {}) {
   const uiHtml = () => fs.readFileSync(path.join(__dirname, 'ui.html'), 'utf8').split('__TOKEN__').join('cookie-auth');
   const cookieName = 'tuval_ui';
   // Goruntu cerezinin gecerli oldugu TEK uclar (yalniz GET; karar/yazma ucu degil).
-  const IMG_ROUTE = /^\/api\/sessions\/[^/]+\/(?:(?:prototype|fidelity)\/[a-z0-9][a-z0-9-]{0,39}|preview\/(?:before|live))\.png$/;
+  const IMG_ROUTE = /^\/api\/(?:sessions\/[^/]+\/(?:(?:prototype|fidelity)\/[a-z0-9][a-z0-9-]{0,39}|preview\/(?:before|live))\.png|projects\/(?:prj-[a-f0-9]{12}|prj-default)\/attachments\/att-[a-f0-9]{16}\.img)$/;
   let bootstrap = null;
   let browserSession = null;
   const remoteOpenTokens = new Map(); // value -> { expires, sessionId } (yalniz uzak ayni-kullanici Tailscale esleri icin, tek kullanim)
@@ -2008,8 +2290,9 @@ function createApp(o = {}) {
       return respond(res, 403, { error: 'csrf reddedildi' });
     }
     const chunks = []; let size = 0; let tooBig = false;
-    // Tasarim prototipi tasiyan plan (yalniz ajan anahtariyla) daha buyuk olabilir; digerleri 256 KB.
-    const maxBody = req.method === 'POST' && url.pathname === '/api/plan' && matches(hdr, tok) ? 2 * 1024 * 1024 : 256 * 1024;
+    // Tasarim prototipi tasiyan plan (yalniz ajan anahtariyla) 2 MB; UI dosya/gorsel eki yuklemesi 7 MB (5 MB base64); digerleri 256 KB.
+    const isAttUpload = req.method === 'POST' && req.tuvalUi && /^\/api\/projects\/[^/]+\/attachments$/.test(url.pathname);
+    const maxBody = isAttUpload ? 7 * 1024 * 1024 : (req.method === 'POST' && url.pathname === '/api/plan' && matches(hdr, tok) ? 2 * 1024 * 1024 : 256 * 1024);
     req.on('data', (c) => { size += c.length; if (size > maxBody) { tooBig = true; } else chunks.push(c); });
     req.on('end', () => {
       if (tooBig) return respond(res, 413, { error: 'govde cok buyuk' });

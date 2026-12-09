@@ -43,6 +43,7 @@ function request(method, urlPath, body, opts = {}) {
     const req = http.request({
       hostname: u.hostname, port: u.port, path: u.pathname + u.search, method, agent: false,
       headers: Object.assign({ 'x-tuval-token': opts.token !== undefined ? opts.token : token() },
+        opts.headers && typeof opts.headers === 'object' ? opts.headers : {},
         payload ? { 'content-type': 'application/json', 'content-length': payload.length } : {}),
     }, (res) => {
       const chunks = [];

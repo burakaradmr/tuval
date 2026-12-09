@@ -32,9 +32,9 @@ const DRAFT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit']);
 // Alt ajan (Task/Agent) KAPIDA: alt ajan kendi oturumunda kendi araclarini calistirir ve
 // ana oturumun kararini devralmaz; muaf tutulursa onay kapisi tamamen atlanir (bkz. test/cekirdek-guven).
 // WebFetch: yerel servise (onay ucuna) istek atabilecek tek kapisiz ag araci oldugu icin kapida.
-const TUVAL_MCP = /^mcp__(?:plugin_tuval_)?tuval__tuval_(?:plan|bekle)$/;
+const TUVAL_MCP = /^mcp__(?:plugin_tuval_)?tuval__tuval_(?:plan|bekle|ek_oku|proje_baglami)$/;
 // Eklenti kipinde projedeki baska bir 'tuval' adli MCP sunucusu muaf sayilmasin.
-const TUVAL_MCP_EKLENTI = /^mcp__plugin_tuval_tuval__tuval_(?:plan|bekle)$/;
+const TUVAL_MCP_EKLENTI = /^mcp__plugin_tuval_tuval__tuval_(?:plan|bekle|ek_oku|proje_baglami)$/;
 // Kapi IZIN LISTESIYLE calisir (Fable H1): yalniz asagidaki salt-okunur / yalniz-ajan-ici araclar kapi disidir.
 // Listede olmayan HER arac (yeni ya da bilinmeyen yazma araclari dahil) kapiya girer: fail-closed.
 // WebFetch kapida: yerel servise (onay ucuna) istek atabilir. Monitor/SendMessage komut calistirir/iletir: kapida.
@@ -580,26 +580,51 @@ async function handlePrompt(p) {
   let ok = false;
   let warning = '';
   let access = null;
+  let projectCtx = null;
   if (!validSid(sid)) {
     warning = 'TUVAL: Hook girdisinde gecerli session_id yok; oturum kaydedilemedi.';
   } else {
     try {
+      const sessCwd = p.cwd || process.cwd();
+      const sessHeaders = {};
+      try {
+        const pm = require('./proje');
+        const pk = pm.readProjectKey(dataDir(), pm.projectIdForCwd(sessCwd));
+        if (pk) sessHeaders['x-tuval-project-key'] = pk;
+      } catch { /* istege bagli */ }
       const r = await request('POST', '/api/session', {
         session_id: sid,
         agent: AJAN,
-        cwd: p.cwd || process.cwd(),
+        cwd: sessCwd,
         prompt: clip(String(p.prompt || ''), 2000),
-      }, { timeoutMs: 20000 });
+      }, { timeoutMs: 20000, headers: sessHeaders });
       ok = !!(r && r.status === 200 && r.json && r.json.ok);
       if (ok && r.json.access && typeof r.json.access === 'object') access = r.json.access;
+      if (ok && r.json.project && typeof r.json.project === 'object') projectCtx = r.json.project;
       if (!ok) warning = `TUVAL: Servis oturumu kaydedemedi (HTTP ${r && r.status}). Plan gonderimi basarisiz olabilir.`;
     } catch (e) {
       warning = `TUVAL: Servise ulasilamadi (${baseUrl()}); oturum kaydedilemedi. Plan gonderimi basarisiz olabilir. (${e && e.message})`;
     }
   }
+  const cleanLine = (v, n = 120) => clip(String(v == null ? '' : v).replace(/[\r\n\x00-\x1f\x7f]+/g, ' ').trim(), n);
+  const projectLines = [];
+  if (projectCtx) {
+    projectLines.push(`Aktif proje: ${cleanLine(projectCtx.name, 100)} (${cleanLine(projectCtx.id, 40)})` + (projectCtx.purpose ? ` — ${cleanLine(projectCtx.purpose, 200)}` : ''));
+    if (projectCtx.requirementsCount > 0) {
+      const titles = (projectCtx.requirements || []).map((x) => cleanLine(x.title, 80)).filter(Boolean).slice(0, 6).join(', ');
+      projectLines.push(`Proje gereksinimleri (${projectCtx.requirementsCount}): ${titles}`);
+    }
+    if (Array.isArray(projectCtx.attachments) && projectCtx.attachments.length > 0) {
+      const atts = projectCtx.attachments.slice(0, 6).map((a) => `[${cleanLine(a.id, 30)}] ${cleanLine(a.name, 80)} (${cleanLine(a.mime, 40)}${a.note ? ' — ' + cleanLine(a.note, 80) : ''})`).join(', ');
+      projectLines.push(`Proje dosya/gorsel ekleri (${projectCtx.attachments.length}): ${atts}. Icerigi okumak/gormek icin tuval_ek_oku(session_id, attachment_id) aracini kullan.`);
+    }
+    if (projectCtx.previousSession) {
+      projectLines.push(`Onceki proje oturumu: revizyon ${projectCtx.previousSession.revision} (${cleanLine(projectCtx.previousSession.phase, 40)}) — ${cleanLine(projectCtx.previousSession.summary, 160)}. Onceki kararlari, ekranlari ve kilitli katmanlari devralmak icin tuval_proje_baglami(session_id) aracini cagir.`);
+    }
+  }
   let draft = '';
   if (!CODEX && validSid(sid) && prototip()) { try { draft = prototip().ensureDraftDir(dataDir(), sid).replace(/\\/g, '/'); } catch { /* tasarim taslagi istege bagli */ } }
-  const ctx = [warning, (EKLENTI || CODEX) ? pluginInstructions(sid, access) : planInstructions(sid, p.cwd, access), CODEX ? designInstructionsCodex() : (draft ? designInstructions(draft) : '')].filter(Boolean).join('\n');
+  const ctx = [warning, ...projectLines, (EKLENTI || CODEX) ? pluginInstructions(sid, access) : planInstructions(sid, p.cwd, access), CODEX ? designInstructionsCodex() : (draft ? designInstructions(draft) : '')].filter(Boolean).join('\n');
   out({
     hookSpecificOutput: {
       hookEventName: 'UserPromptSubmit',
