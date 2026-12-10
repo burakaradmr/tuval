@@ -26,10 +26,10 @@ function normalize(text) {
 // Tuval kelimesinin gecisi (Turkce ekler dahil: tuval, tuvali, tuvale, tuvalde, tuvalden, tuvalin, tuvalle)
 const TUVAL_WORD_RE = /\btuval(?:i|e|de|da|den|dan|in|un|le|la|imiz\w*)?\b/;
 
-// Acik kapatma / pasife alma kaliplari (olumsuz veya durdurma niyeti)
+// Acik kapatma / pasife alma kaliplari (olumsuz veya durdurma niyeti; "kapatma/durdurma" haric)
 const DEACTIVATE_PATTERNS = [
-  /\btuval\w*\s+(?:kapat\w*|durdur\w*|pasif\w*|devre\s*disi\w*|iptal\w*|kald[ie]r\w*|kullanma\w*|gerek\w*\s*(?:yok|degil)|gerekmi\w*|olmadan|cik\w*|sonlandir\w*|birak\w*)/,
-  /\b(?:kapat\w*|durdur\w*|pasif\w*|devre\s*disi\w*|cik\w*|sonlandir\w*)\s+\btuval\w*/,
+  /\btuval\w*\s+(?:kapat(?!ma)\w*|durdur(?!ma)\w*|pasif\w*|devre\s*disi(?!\s*birakma)\w*|iptal\w*|kald[ie]r(?!ma)\w*|kullanma\w*|gerek\w*\s*(?:yok|degil)|gerekmi\w*|olmadan|cik(?!ma)\w*|sonlandir(?!ma)\w*|birak(?!ma)\w*)/,
+  /\b(?:kapat(?!ma)\w*|durdur(?!ma)\w*|pasif\w*|devre\s*disi\w*|cik(?!ma)\w*|sonlandir(?!ma)\w*)\s+\btuval\w*/,
   /\b(?:disable|deactivate|turn\s+off|stop|close|exit|pause|skip|without)\s+tuval\b/,
   /\btuval\b.*\b(?:off|disabled|passive|not\s+needed|no\s+longer\s+needed)\b/,
   /\btuval\w*\s+(?:acma\w*|gosterme\w*|baslatma\w*|gonderme\w*|cizme\w*|hazirlama\w*|inceleme\w*|tasarlama\w*)\b/,
@@ -38,11 +38,12 @@ const DEACTIVATE_PATTERNS = [
   /\bpasif\s+mod\w*\s+(?:gec\w*|al\w*|don\w*)\b/,
 ];
 
-// Acik aktivasyon fiil / eylem kokleri (Tuval kelimesiyle ayni cumlede veya yakininda)
-const ACTIVATE_VERBS_RE = /\b(?:ac\w*|goster\w*|hazirla\w*|incele\w*|ciz\w*|tasarla\w*|gonder\w*|aktar\w*|baslat\w*|aktif\w*|etkin\w*|kullan\w*|gorelim|gor\w*|bakalim|planla\w*|sun\w*|calistir\w*|yayinla\w*|yapalim|gidelim|onayla\w*|at\b|atalim|getir\w*|acik\s+olsun|show\w*|open\w*|preview\w*|design\w*|review\w*|plan\w*|enable\w*|activate\w*|start\w*|use\b|using\b|render\w*|visualize\w*|inspect\w*)\b/;
+// Acik aktivasyon fiil / eylem kokleri (Tuval kelimesiyle ayni cumlede)
+const ACTIVATE_VERBS_RE = /\b(?:ac(?!il\w*)\w*|goster\w*|hazirla\w*|incele\w*|ciz\w*|tasarla\w*|gonder\w*|aktar\w*|baslat\w*|aktif\w*|etkin\w*|kullan(?!il\w*)\w*|gorelim|gor\w*|bakalim|planla\w*|sun\w*|calistir\w*|yayinla\w*|yapalim|gidelim|onayla\w*|at\b|atalim|getir\w*|acik\s+olsun|show\w*|open\w*|preview\w*|design\w*|review\w*|plan\w*|enable\w*|activate\w*|start\w*|use\b|using\b|render\w*|visualize\w*|inspect\w*)\b/;
 
 // Yalnizca bilgi/soru soran (aktivasyon istemeyen) cumleler icin koruma
-const QUESTION_ONLY_RE = /\b(?:tuval\s+nedir|tuval\s+nasil\s+calis|tuval\s+reposu|tuval\s+test|tuval\s+kodu|what\s+is\s+tuval|how\s+does\s+tuval)\b/;
+const QUESTION_ONLY_RE = /\b(?:tuval\w*\s+nedir|tuval\w*\s+nasil\s+(?:calis\w*|acilir\w*|kullanilir\w*|kurulur\w*)|tuval\w*\s+acik\s+mi|tuval\s+reposu|tuval\s+test|tuval\s+kodu|what\s+is\s+tuval|how\s+(?:does|do|to)\s+(?:use\s+|open\s+)?tuval|is\s+tuval\s+(?:on|open|active))\b/;
+const EXPLICIT_SHOW_RE = /\btuval(?:de|da|e|i)\s+(?:goster\w*|ac\b|hazirla\w*|incele\w*|ciz\w*|tasarla\w*|gonder\w*|baslat\w*)\b/;
 
 // Dogrudan aktivasyon kaliplari (kisa/net emirler)
 const DIRECT_ACTIVATE_RE = [
@@ -57,37 +58,36 @@ const DIRECT_ACTIVATE_RE = [
  * @returns {{ intent: 'activate' | 'deactivate' | 'none', confidence: 'high' | 'medium' | 'low', reason: string }}
  */
 function detectTuvalIntent(prompt) {
-  const norm = normalize(prompt);
-  if (!norm) return { intent: 'none', confidence: 'low', reason: 'bos' };
+  const raw = String(prompt || '').slice(0, 2000);
+  // Cumle bazinda incele: "Tuval nedir? Dosyayi ac." gibi iki ayri cumle birbirini yanlis tetiklemesin.
+  const rawClauses = raw.split(/[.!?\n;]+/).map((c) => c.trim()).filter(Boolean);
+  const clauses = rawClauses.length ? rawClauses : [raw];
 
-  // Once acik kapatma / olumsuzlama kaliplarini kontrol et (yanlis aktivasyonu onler).
-  for (const re of DEACTIVATE_PATTERNS) {
-    if (re.test(norm)) {
-      return { intent: 'deactivate', confidence: 'high', reason: 'kapatma_kalibi' };
+  for (const clause of clauses) {
+    const norm = normalize(clause);
+    if (!norm) continue;
+    for (const re of DEACTIVATE_PATTERNS) {
+      if (re.test(norm)) {
+        return { intent: 'deactivate', confidence: 'high', reason: 'kapatma_kalibi' };
+      }
     }
   }
 
-  // Tuval'e acik atif yoksa pasif kal (normal gelistirme islerine mudahale etme).
-  if (!TUVAL_WORD_RE.test(norm)) {
-    return { intent: 'none', confidence: 'low', reason: 'tuval_atfi_yok' };
-  }
-
-  // Sadece Tuval hakkinda bilgi soruluyorsa ve eylem yoksa aktive etme.
-  if (QUESTION_ONLY_RE.test(norm) && !/\b(?:ac|goster|hazirla|incele|ciz|baslat|open|show|review)\b/.test(norm)) {
-    return { intent: 'none', confidence: 'medium', reason: 'bilgi_sorusu' };
-  }
-
-  const hasVerb = ACTIVATE_VERBS_RE.test(norm);
-  const hasDirect = DIRECT_ACTIVATE_RE.some((re) => re.test(norm));
-
-  if (hasDirect && hasVerb) {
-    return { intent: 'activate', confidence: 'high', reason: 'dogrudan_atif_ve_eylem' };
-  }
-  if (hasVerb) {
-    return { intent: 'activate', confidence: 'high', reason: 'tuval_ve_eylem' };
-  }
-  if (hasDirect && /\b(?:tasarim\w*|plan\w*|ekran\w*|arayuz\w*|prototip\w*|sayfa\w*|ui|ux|mockup|wireframe|layout)\b/.test(norm)) {
-    return { intent: 'activate', confidence: 'medium', reason: 'tuval_ve_tasarim_baglami' };
+  for (const clause of clauses) {
+    const norm = normalize(clause);
+    if (!norm || !TUVAL_WORD_RE.test(norm)) continue;
+    if (QUESTION_ONLY_RE.test(norm) && !EXPLICIT_SHOW_RE.test(norm)) continue;
+    const hasVerb = ACTIVATE_VERBS_RE.test(norm);
+    const hasDirect = DIRECT_ACTIVATE_RE.some((re) => re.test(norm));
+    if (hasDirect && hasVerb) {
+      return { intent: 'activate', confidence: 'high', reason: 'dogrudan_atif_ve_eylem' };
+    }
+    if (hasVerb) {
+      return { intent: 'activate', confidence: 'high', reason: 'tuval_ve_eylem' };
+    }
+    if (hasDirect && /\b(?:tasarim\w*|plan\w*|ekran\w*|arayuz\w*|prototip\w*|sayfa\w*|ui|ux|mockup|wireframe|layout)\b/.test(norm)) {
+      return { intent: 'activate', confidence: 'medium', reason: 'tuval_ve_tasarim_baglami' };
+    }
   }
 
   return { intent: 'none', confidence: 'low', reason: 'eylem_belirsiz' };

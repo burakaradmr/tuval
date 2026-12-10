@@ -6685,7 +6685,8 @@ function renderProjectModal() {
     form.className = 'prj-form';
     const nameIn = document.createElement('input'); nameIn.type = 'text'; nameIn.id = 'prj-edit-name'; nameIn.value = prj.name; nameIn.maxLength = 100;
     const purpIn = document.createElement('textarea'); purpIn.id = 'prj-edit-purpose'; purpIn.rows = 3; purpIn.value = prj.purpose || ''; purpIn.maxLength = 600;
-    const info = el('p', 'prj-msg', `Oturumlar: ${prj.sessionCount} · Bekleyen onay: ${prj.awaitingCount} · Gereksinimler: ${(prj.requirements || []).length} · Ekler: ${(prj.attachments || []).length}` + (isDevMode() && prj.cwd ? ` · Yol: ${prj.cwd}` : ''));
+    const folderLabel = prj.folderName ? `Çalışma klasörü: ${prj.folderName}` + (isDevMode() && prj.cwd ? ` (${prj.cwd})` : '') : '';
+    const info = el('p', 'prj-msg', (folderLabel ? folderLabel + ' · ' : '') + `Oturumlar: ${prj.sessionCount} · Bekleyen onay: ${prj.awaitingCount} · Gereksinimler: ${(prj.requirements || []).length} · Ekler: ${(prj.attachments || []).length}`);
     const actions = document.createElement('div'); actions.className = 'row'; actions.style.gap = '8px';
     const saveBtn = document.createElement('button'); saveBtn.type = 'submit'; saveBtn.className = 'primary'; saveBtn.textContent = 'Kaydet';
     const archBtn = document.createElement('button'); archBtn.type = 'button'; archBtn.className = 'settings-btn'; archBtn.id = 'prj-archive-btn';

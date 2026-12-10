@@ -18,6 +18,7 @@ test('niyet: dogal dil aktivasyon, pasiflestirme ve yanlis pozitif korumasi', ()
     "Ekranları tuvalde çizip onaylayalım",
     "Show this design in Tuval",
     "Open Tuval and review the plan",
+    "Tuval kodu değişikliklerini Tuval'de göster.",
   ]) {
     const r = niyet.detectTuvalIntent(s);
     assert.equal(r.intent, 'activate', 'activate bekleniyordu: ' + s);
@@ -41,6 +42,10 @@ test('niyet: dogal dil aktivasyon, pasiflestirme ve yanlis pozitif korumasi', ()
     'Testleri çalıştır ve sonucu bildir',
     'Tuval nedir?',
     'Tuval reposunda kaç test var?',
+    'Tuval nasıl açılır?',
+    'Tuval nedir? Dosyayı aç.',
+    "Tuval'i kapatma.",
+    'Tuval açık mı?',
   ]) {
     const r = niyet.detectTuvalIntent(s);
     assert.equal(r.intent, 'none', 'none bekleniyordu: ' + s);
@@ -170,6 +175,29 @@ test('pasif mod (on_demand): normal islem serbest, kullanici niyetiyle aktiflesi
     });
     assert.equal(called, true);
     assert.ok(Array.isArray(agyRes.injectSteps));
+
+    // 9. Proje gorunen adi ile calisma klasoru adi (folderName) ayridir
+    const st1 = await call('GET', '/api/state', null, { 'x-tuval-token': 'tok-ui' });
+    const prj = st1.json.projects.find((p) => p.folderName === 'proje');
+    assert.ok(prj, 'folderName === proje olmali');
+    const renamed = await call('PATCH', '/api/projects/' + prj.id, { name: 'Berber CRM' }, { 'x-tuval-token': 'tok-ui' });
+    assert.equal(renamed.status, 200);
+    assert.equal(renamed.json.project.name, 'Berber CRM');
+    assert.equal(renamed.json.project.folderName, 'proje');
+
+    // 10. Antigravity pasif baglamda celiskili "KAPALIDIR" talimati eklemez
+    const pasifAgy = await agyHook.handlePayload({
+      hookEventName: 'PreInvocation',
+      invocationNum: 1,
+      conversationId: 'agy-pasif-ctx',
+      cwd: projDir,
+      lastUserInput: 'Testleri calistir',
+    }, {
+      runHook: async () => ({ json: { hookSpecificOutput: { additionalContext: 'Tuval bu oturumda pasif (cagri uzerine) moddadir.' } } }),
+    });
+    const ctxText = pasifAgy.injectSteps[0].systemMessage.systemMessage;
+    assert.ok(ctxText.includes('pasif'));
+    assert.equal(ctxText.includes('KAPALIDIR'), false);
   } finally {
     await app.close();
     fs.rmSync(tmp, { recursive: true, force: true });

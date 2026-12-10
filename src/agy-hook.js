@@ -446,7 +446,8 @@ async function handlePayload(payload, opts = {}) {
 
     const h = r && r.json && r.json.hookSpecificOutput;
     const baseCtx = h && typeof h.additionalContext === 'string' ? h.additionalContext : '';
-    const fullCtx = [baseCtx, agyContextSuffix(sid)].filter(Boolean).join('\n');
+    const isPassiveCtx = baseCtx.includes('pasif (cagri uzerine)');
+    const fullCtx = isPassiveCtx ? baseCtx : [baseCtx, agyContextSuffix(sid)].filter(Boolean).join('\n');
     return {
       injectSteps: [
         {

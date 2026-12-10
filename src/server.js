@@ -147,7 +147,9 @@ function createApp(o = {}) {
   }
   const isSessionActive = (s) => {
     if (model.settings.activationMode === 'always_on') return true;
-    return Boolean(s && s.tuvalActive === true);
+    // Eski oturumlar (planSubmitted === true, tuvalActive tanimsiz) yukseltmede fail-open olmaz;
+    // yalnizca kullanicinin UI'dan acikca pasife aldigi (tuvalActive === false) oturumlar pasiftir.
+    return Boolean(s && (s.tuvalActive === true || (s.tuvalActive !== false && s.planSubmitted === true)));
   };
   const statusFile = path.join(dir, 'durum.json');
   const writeStatusSnapshot = () => {
@@ -261,6 +263,7 @@ function createApp(o = {}) {
     return {
       id: prj.id,
       name: prj.name,
+      folderName: prj.cwd ? path.basename(String(prj.cwd).replace(/[\\/]+$/, '')) : null,
       cwd: prj.cwd || null,
       purpose: prj.purpose || '',
       archived: Boolean(prj.archived),
@@ -761,6 +764,13 @@ function createApp(o = {}) {
 
   function flush(sid) {
     const s = model.sessions[sid];
+    if (!isSessionActive(s)) {
+      const ids = [...waiters.entries()].filter(([, w]) => w.sid === sid).map(([id]) => id);
+      for (const id of ids) {
+        releaseWaiter(id, { action: 'pass', code: 'passive', reason: 'Tuval kullanici tarafindan pasife alindi.', context: '' });
+      }
+      return;
+    }
     const r = evalGate(s);
     if (r.hold) return;
     const payload = deliveryPayload(s); // markDelivered agentSeenText'i degistirmeden once
@@ -869,17 +879,11 @@ function createApp(o = {}) {
         s.tuvalActive = true;
         s.tuvalActivatedAt = new Date().toISOString();
         addEvent(s.id, 'tuval_activated', { by: 'user_prompt', reason: intentInfo.reason });
-      } else if (intentInfo.intent === 'deactivate' && s.tuvalActive) {
-        // GUVENLIK: Onay bekleyen/revizyondaki veya bekleyen plani olan bir oturumda ajan kendi engelini sahte prompt ile kaldiramaz;
-        // bu durumda pasife alma yalniz UI_ONLY veya kullanici CLI ile yapilabilir.
-        const ph = phase(s);
-        if (ph === 'awaiting_approval' || ph === 'rejected' || s.designRevisionPending) {
-          deactivateBlocked = true;
-          addEvent(s.id, 'tuval_deactivate_blocked', { reason: 'onay_beklerken_prompt_ile_kapatilamaz', phase: ph });
-        } else {
-          s.tuvalActive = false;
-          addEvent(s.id, 'tuval_deactivated', { by: 'user_prompt', reason: intentInfo.reason });
-        }
+      } else if (intentInfo.intent === 'deactivate' && isSessionActive(s)) {
+        // GUVENLIK: Ajan anahtariyla erisilebilen /api/session ucu ASLA aktif bir oturumu pasife alamaz;
+        // pasife alma / kapatma yetkisi yalnizca UI_ONLY uclarindadir (kullanici arayuzu).
+        deactivateBlocked = true;
+        addEvent(s.id, 'tuval_deactivate_blocked', { reason: 'pasife_alma_yalniz_ui_yetkisindedir', phase: phase(s) });
       }
       addEvent(s.id, 'prompt_submit', { prompt: clip(redact(b.prompt || ''), 200), intent: intentInfo.intent !== 'none' ? intentInfo.intent : undefined });
       save();
