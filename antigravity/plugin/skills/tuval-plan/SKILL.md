@@ -5,7 +5,9 @@ description: Tuval karar kapısı etkin bir projede kod yazmadan önce yapıland
 
 # Tuval: önce plan, sonra kod (Antigravity / agy)
 
-Bu projede Tuval etkin. Kullanıcı senin planını tarayıcıda **çizilmiş bir taslak** olarak görür, parçalara tıklayıp kararları değiştirir ve onaylar. Onaydan önce dosya yazma (`write_file`, `edit_file`) ve komut çalıştırma (`run_command`) araçların kapalıdır; salt okuma (`read_file`, `grep_search`, `find_by_name`, `list_dir`) serbesttir.
+Tuval varsayılan olarak **çağrı üzerine (pasif)** çalışır; normal geliştirme işlerinde ajana müdahale etmez. Kullanıcı açıkça **"Tuval'de göster"**, **"Tuval'i aç"**, **"Tasarımı Tuval'de hazırla"**, **"Planı Tuval'de inceleyelim"** gibi bir istek belirttiğinde (veya Ayarlar'dan "Sürekli aktif" modu seçtiğinde) Tuval o oturumda etkinleşir.
+
+Etkinleştiğinde kullanıcı senin planını tarayıcıda **çizilmiş bir taslak / gerçekçi prototip** olarak görür, parçalara tıklayıp kararları değiştirir ve onaylar. Onaydan önce dosya yazma (`write_file`, `edit_file`) ve komut çalıştırma (`run_command`) araçların kapalıdır; salt okuma (`read_file`, `grep_search`, `find_by_name`, `list_dir`) serbesttir. Ajan kendi onay engelini kaldırmak için Tuval'i devre dışı bırakamaz; kapatma yetkisi yalnız kullanıcıya aittir.
 
 ## Akış
 

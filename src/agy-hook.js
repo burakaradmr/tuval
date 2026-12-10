@@ -429,7 +429,13 @@ async function handlePayload(payload, opts = {}) {
 
   if (event === 'SessionStart' || event === 'PreInvocation') {
     if (event === 'PreInvocation' && Number(payload.invocationNum) > 1) {
-      return {};
+      // Sonraki mesajlarda kullanici acikca "Tuval'de goster / ac" derse pasif moddan cikabilsin.
+      let hasIntent = false;
+      try {
+        const niyet = require('./niyet');
+        hasIntent = niyet.detectTuvalIntent(String(payload.lastUserInput || '')).intent !== 'none';
+      } catch { /* yok */ }
+      if (!hasIntent) return {};
     }
     const r = await run({
       hook_event_name: 'UserPromptSubmit',
@@ -440,7 +446,8 @@ async function handlePayload(payload, opts = {}) {
 
     const h = r && r.json && r.json.hookSpecificOutput;
     const baseCtx = h && typeof h.additionalContext === 'string' ? h.additionalContext : '';
-    const fullCtx = [baseCtx, agyContextSuffix(sid)].filter(Boolean).join('\n');
+    const isPassiveCtx = baseCtx.includes('pasif (cagri uzerine)');
+    const fullCtx = isPassiveCtx ? baseCtx : [baseCtx, agyContextSuffix(sid)].filter(Boolean).join('\n');
     return {
       injectSteps: [
         {

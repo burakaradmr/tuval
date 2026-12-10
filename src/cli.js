@@ -630,6 +630,7 @@ async function main(argv = process.argv.slice(2)) {
     ...appOptions(flags),
     tailscale: wantTailscale ? (tsPref.info && tsPref.info.available ? tsPref.info : true) : false,
     controlSocket: !isDemo,
+    activationMode: process.env.TUVAL_ACTIVATION_MODE === 'always_on' ? 'always_on' : 'on_demand',
   });
   require('./onizleme').setProfileBase(app.dir); // onizleme profili kafesin yazamadigi veri klasorunde
   if (app.settings && app.settings.strictBash) console.log('Siki Bash modu acik: onayli planda da yalniz yalin test komutlari calisir.');

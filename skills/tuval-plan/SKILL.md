@@ -5,7 +5,9 @@ description: Tuval karar kapısı etkin bir projede kod yazmadan önce yapıland
 
 # Tuval: önce plan, sonra kod
 
-Bu projede Tuval etkin. Kullanıcı senin planını tarayıcıda **çizilmiş bir taslak** olarak görür, parçalara tıklayıp kararları değiştirir ve onaylar. Onaydan önce dosya yazma ve komut çalıştırma araçların kapalıdır (salt okuma serbest: Read, Grep, Glob).
+Tuval varsayılan olarak **çağrı üzerine (pasif)** çalışır; normal geliştirme işlerinde ajana müdahale etmez. Kullanıcı açıkça **"Tuval'de göster"**, **"Tuval'i aç"**, **"Tasarımı Tuval'de hazırla"**, **"Planı Tuval'de inceleyelim"** gibi bir istek belirttiğinde (veya Ayarlar'dan "Sürekli aktif" modu seçtiğinde) Tuval o oturumda etkinleşir.
+
+Etkinleştiğinde kullanıcı senin planını tarayıcıda **çizilmiş bir taslak / gerçekçi prototip** olarak görür, parçalara tıklayıp kararları değiştirir ve onaylar. Onaydan önce dosya yazma ve komut çalıştırma araçların kapalıdır (salt okuma serbest: Read, Grep, Glob). Ajan kendi onay engelini kaldırmak için Tuval'i devre dışı bırakamaz; kapatma yetkisi yalnız kullanıcıya aittir.
 
 ## Akış
 

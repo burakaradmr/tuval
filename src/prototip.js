@@ -8,10 +8,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const LIMITS = Object.freeze({
-  pages: 12, pageBytes: 200 * 1024, cssBytes: 200 * 1024, totalBytes: 1536 * 1024, title: 80,
+  pages: 24, pageBytes: 200 * 1024, cssBytes: 200 * 1024, totalBytes: 1536 * 1024, title: 80,
   layers: 24, layerCssBytes: 60 * 1024, layerPatches: 24, patchHtmlBytes: 40 * 1024, layerLabel: 80, layerDesc: 240,
 });
 const STATE_LABEL_LIMIT = 40;
+const GROUP_LIMIT = 40;
+const DEVICES = new Set(['desktop', 'mobile', 'both']);
 const PAGE_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const WIN_RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/; // Windows aygit adlari uzantiyla da ozel yorumlanir
 const okPageId = (id) => typeof id === 'string' && PAGE_ID.test(id) && !WIN_RESERVED.test(id);
@@ -49,6 +51,8 @@ function validate(p) {
     if (pg.path != null && !okPath(pg.path)) return 'prototype sayfa path gecersiz (gercek uygulamadaki yol, "/" ile baslar; or. "/hakkimda.html"): ' + pg.id;
     if (pg.variantOf !== undefined && (!okPageId(pg.variantOf) || pg.variantOf === pg.id)) return 'prototype sayfa variantOf gecersiz: ' + pg.id;
     if (pg.stateLabel !== undefined && (typeof pg.stateLabel !== 'string' || pg.stateLabel.trim().length > STATE_LABEL_LIMIT)) return 'prototype sayfa stateLabel en cok 40 karakterlik metin olmali: ' + pg.id;
+    if (pg.group !== undefined && (typeof pg.group !== 'string' || pg.group.trim().length > GROUP_LIMIT)) return 'prototype sayfa group en cok 40 karakterlik metin olmali: ' + pg.id;
+    if (pg.device !== undefined && !DEVICES.has(pg.device)) return 'prototype sayfa device desktop|mobile|both olmali: ' + pg.id;
     if (bytes(pg.html) > LIMITS.pageBytes) return 'prototype sayfa en cok ' + (LIMITS.pageBytes / 1024) + ' KB olabilir: ' + pg.id;
     total += bytes(pg.html);
   }
@@ -136,6 +140,9 @@ function summarize(p, layerCss = [], layerHash) {
     if (page.variantOf !== undefined || page.stateLabel !== undefined) {
       fields.push({ variantOf: page.variantOf, stateLabel: page.stateLabel });
     }
+    const rawGroup = typeof pg.group === 'string' ? pg.group.trim() : '';
+    if (rawGroup) { page.group = rawGroup.slice(0, GROUP_LIMIT); fields.push({ group: page.group }); }
+    if (pg.device && DEVICES.has(pg.device)) { page.device = pg.device; fields.push({ device: page.device }); }
     hashPages.push(fields);
     return page;
   });
