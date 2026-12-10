@@ -581,6 +581,7 @@ async function handlePrompt(p) {
   let warning = '';
   let access = null;
   let projectCtx = null;
+  let tuvalActive = true;
   if (!validSid(sid)) {
     warning = 'TUVAL: Hook girdisinde gecerli session_id yok; oturum kaydedilemedi.';
   } else {
@@ -601,10 +602,20 @@ async function handlePrompt(p) {
       ok = !!(r && r.status === 200 && r.json && r.json.ok);
       if (ok && r.json.access && typeof r.json.access === 'object') access = r.json.access;
       if (ok && r.json.project && typeof r.json.project === 'object') projectCtx = r.json.project;
+      if (ok && r.json.tuvalActive === false) tuvalActive = false;
       if (!ok) warning = `TUVAL: Servis oturumu kaydedemedi (HTTP ${r && r.status}). Plan gonderimi basarisiz olabilir.`;
     } catch (e) {
       warning = `TUVAL: Servise ulasilamadi (${baseUrl()}); oturum kaydedilemedi. Plan gonderimi basarisiz olabilir. (${e && e.message})`;
     }
+  }
+  if (!tuvalActive && !warning) {
+    out({
+      hookSpecificOutput: {
+        hookEventName: 'UserPromptSubmit',
+        additionalContext: `Tuval bu oturumda pasif (cagri uzerine) moddadir; normal gelistirme islemlerine mudahale etmez. Kullanici acikca "Tuval'de goster / tasarla / incele" dediginde tuval_plan(session_id="${sid}") ile devreye girer.`,
+      },
+    });
+    return;
   }
   const cleanLine = (v, n = 120) => clip(String(v == null ? '' : v).replace(/[\r\n\x00-\x1f\x7f]+/g, ' ').trim(), n);
   const projectLines = [];

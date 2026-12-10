@@ -913,8 +913,9 @@ body.is-studio .studio-view-seg button[aria-pressed="true"]{
 body.is-studio .topbar .top-controls{order:4;gap:6px;margin-left:auto}
 body.is-studio .prj-bar{gap:4px}
 body.is-studio .prj-select{
-  height:28px;max-width:170px;border:0;background:transparent;padding:0 6px;
+  height:28px;max-width:220px;border:0;background:transparent;padding:0 6px;
   font-size:12.5px;font-weight:600;color:var(--ink);border-radius:6px;
+  text-overflow:ellipsis;
 }
 body.is-studio .prj-select:hover{background:var(--soft)}
 body.is-studio #project-new-btn{display:none}
@@ -1089,10 +1090,11 @@ body.is-studio:not(.is-artboard-active) .actionbar .studio-panel-head{display:no
 }
 .artboard-card:hover .ab-preview{outline:1px solid var(--studio-accent);outline-offset:0}
 .artboard-card.is-selected-frame .ab-preview{outline:2px solid var(--studio-accent);outline-offset:0;border-color:var(--studio-accent)}
-.artboard-card.is-shared-hit .ab-preview{outline:2px solid var(--studio-accent)}
 .ab-stage{position:relative;isolation:isolate;width:100%}
 .ab-stage img{display:block;width:100%;height:auto;image-rendering:auto;pointer-events:none}
-.ab-box{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--studio-accent) 45%,transparent)}
+/* Seçim çizgileri sakin halde görünmez; yalnız üzerine gelince veya odakta belirir */
+.ab-box{box-shadow:none!important;background:transparent!important}
+.ab-box:hover,.ab-box:focus-visible{box-shadow:inset 0 0 0 2px var(--studio-accent)!important;background:color-mix(in srgb,var(--studio-accent) 6%,transparent)!important}
 .ab-placeholder{
   display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:14px;
   background:var(--studio-surface);min-height:480px;
@@ -1130,7 +1132,7 @@ body.is-studio:not(.is-artboard-active) .actionbar .studio-panel-head{display:no
   body.is-studio .studio-gate-pill .sg-text,
   body.is-studio .studio-gate-pill .sg-cta{display:none}
   body.is-studio .studio-gate-pill{padding:0 5px;height:26px;gap:4px;border-color:transparent;background:transparent}
-  body.is-studio .prj-select{max-width:86px;font-size:11.5px}
+  body.is-studio .prj-select{max-width:112px;font-size:12px}
   body.is-studio .workspace{height:calc(100svh - 100px);min-height:0;display:flex;flex-direction:column}
   body.is-studio .center{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
   body.is-studio .canvas.is-design{flex:1 1 auto;min-height:0;padding:0;overflow:auto;background-color:var(--studio-canvas)}
@@ -1138,7 +1140,8 @@ body.is-studio:not(.is-artboard-active) .actionbar .studio-panel-head{display:no
   body.is-studio.is-artboard-active .studio-bar,
   body.is-studio.is-artboard-active .studio-meta{display:none}
   body.is-studio .ic-viewport{height:100%;min-height:0}
-  body.is-studio .ic-toolbar{bottom:12px;padding:4px 5px;gap:2px}
+  body.is-studio.is-artboard-active .ic-toolbar{position:fixed;bottom:66px;padding:4px 6px;gap:2px;z-index:46}
+  body.is-studio:not(.is-artboard-active) #studio-passive-row{display:none!important}
   body.is-studio .ic-toolbar .ic-hide-sm,
   body.is-studio .ic-toolbar button span{display:none}
   body.is-studio .ic-toolbar button{height:28px;min-height:28px;min-width:28px;padding:0 6px;font-size:11px}
@@ -1227,7 +1230,7 @@ body.is-studio:not(.is-artboard-active) .actionbar .studio-panel-head{display:no
 <button type="button" class="studio-only-btn" id="studio-drawer-btn" aria-expanded="false" aria-controls="studio-sidebar" title="Ekranlar ve oturumlar ( [ )"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg></button>
 <header class="topbar">
  <div class="row"><div class="row brand"><svg class="brandmark" viewBox="0 0 28 28" fill="none" aria-hidden="true"><path d="M3 10V3h22v7M14 3v22M8 25h12" stroke="currentColor" stroke-width="2.2"/></svg>tuval</div><span class="divider"></span><span class="top-note">Koddan önce, aynı sayfada.</span></div>
- <div class="row top-controls"><div class="prj-bar" id="prj-bar"><select id="project-select" class="prj-select" aria-label="Aktif proje" hidden></select><button type="button" class="settings-btn" id="project-ws-btn" title="Proje genel bakışı, gereksinimler ve dosya/görsel ekleri"><svg class="icon" style="width:14px;height:14px" aria-hidden="true"><use href="#i-folder"/></svg><span>Proje</span></button><button type="button" class="settings-btn" id="project-new-btn" title="Yeni proje oluştur veya mevcut klasörü bağla">+ Yeni</button></div><span class="live" id="conn-status">Bağlanılıyor…</span><div class="studio-gate-pill" id="studio-gate-pill"><span class="sg-dot" aria-hidden="true"></span><span class="sg-text" id="studio-gate-text">Onay bekliyor</span><button type="button" class="sg-cta" id="studio-gate-open" aria-expanded="false" aria-controls="actionbar">İncele</button></div><button type="button" class="studio-only-btn" id="studio-inspector-btn" aria-pressed="false" aria-controls="inspector" title="Sağ denetçiyi aç veya kapat ( ] )"><svg class="icon" aria-hidden="true"><use href="#i-panel-right"/></svg></button><div class="settings-wrap" id="settings-wrap"><button type="button" class="settings-btn" id="settings-btn" aria-expanded="false" aria-controls="settings-panel" title="Ayarlar"><svg class="icon" style="width:15px;height:15px" aria-hidden="true"><use href="#i-settings"/></svg><span class="btn-lbl">Ayarlar</span></button><div class="settings-panel" id="settings-panel" role="dialog" aria-label="Ayarlar" hidden><h3>Ayarlar</h3><label class="setting-row" for="theme" style="align-items:center"><span><strong>Görünüm teması</strong><small>Varsayılan açık; tercihin hatırlanır.</small></span><select id="theme" class="theme" style="max-width:116px"><option value="light">Açık</option><option value="dark">Koyu</option><option value="system">Sistem</option></select></label><label class="setting-row" for="dev-mode" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><span><strong>Geliştirici modu</strong><small>Oturum kodlarını (ID), revizyon numaralarını ve tam dosya yollarını göster.</small></span><input type="checkbox" id="dev-mode"></label><label class="setting-row" for="lang" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);align-items:center"><span><strong>Dil / Language</strong><small>Arayüz dili</small></span><select id="lang" class="theme" style="max-width:110px"><option value="tr">Türkçe</option><option value="en">English</option></select></label></div></div></div>
+ <div class="row top-controls"><div class="prj-bar" id="prj-bar"><select id="project-select" class="prj-select" aria-label="Aktif proje" hidden></select><button type="button" class="settings-btn" id="project-ws-btn" title="Proje genel bakışı, gereksinimler ve dosya/görsel ekleri"><svg class="icon" style="width:14px;height:14px" aria-hidden="true"><use href="#i-folder"/></svg><span>Proje</span></button><button type="button" class="settings-btn" id="project-new-btn" title="Yeni proje oluştur veya mevcut klasörü bağla">+ Yeni</button></div><span class="live" id="conn-status">Bağlanılıyor…</span><div class="studio-gate-pill" id="studio-gate-pill"><span class="sg-dot" aria-hidden="true"></span><span class="sg-text" id="studio-gate-text">Onay bekliyor</span><button type="button" class="sg-cta" id="studio-gate-open" aria-expanded="false" aria-controls="actionbar">İncele</button></div><button type="button" class="studio-only-btn" id="studio-inspector-btn" aria-pressed="false" aria-controls="inspector" title="Sağ denetçiyi aç veya kapat ( ] )"><svg class="icon" aria-hidden="true"><use href="#i-panel-right"/></svg></button><div class="settings-wrap" id="settings-wrap"><button type="button" class="settings-btn" id="settings-btn" aria-expanded="false" aria-controls="settings-panel" title="Ayarlar"><svg class="icon" style="width:15px;height:15px" aria-hidden="true"><use href="#i-settings"/></svg><span class="btn-lbl">Ayarlar</span></button><div class="settings-panel" id="settings-panel" role="dialog" aria-label="Ayarlar" hidden><h3>Ayarlar</h3><label class="setting-row" for="theme" style="align-items:center"><span><strong>Görünüm teması</strong><small>Varsayılan açık; tercihin hatırlanır.</small></span><select id="theme" class="theme" style="max-width:116px"><option value="light">Açık</option><option value="dark">Koyu</option><option value="system">Sistem</option></select></label><label class="setting-row" for="activation-mode" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);align-items:center"><span><strong>Çalışma modu</strong><small>Varsayılan pasif (yalnız sen isteyince açılır); istersen sürekli aktif yapabilirsin.</small></span><select id="activation-mode" class="theme" style="max-width:134px"><option value="on_demand">Çağrı üzerine</option><option value="always_on">Sürekli aktif</option></select></label><label class="setting-row" for="dev-mode" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><span><strong>Geliştirici modu</strong><small>Oturum kodlarını (ID), revizyon numaralarını ve tam dosya yollarını göster.</small></span><input type="checkbox" id="dev-mode"></label><label class="setting-row" for="lang" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);align-items:center"><span><strong>Dil / Language</strong><small>Arayüz dili</small></span><select id="lang" class="theme" style="max-width:110px"><option value="tr">Türkçe</option><option value="en">English</option></select></label></div></div></div>
 </header>
 <nav class="studio-view-seg" id="studio-view-seg" role="group" aria-label="Çalışma görünümü"><button type="button" id="sv-canvas" aria-pressed="false">Tuval</button><button type="button" id="sv-screen" aria-pressed="true">Ekran</button><button type="button" id="sv-app" aria-pressed="false">Uygulama</button></nav>
 <section class="projectbar" aria-labelledby="project-title"><div><h1 id="project-title">Tuval</h1><p id="project-sub">Yükleniyor…</p></div><span class="badge neutral" id="project-state"><svg class="icon" aria-hidden="true"><use href="#i-dot"/></svg><span>Oturum yok</span></span></section>
@@ -1410,6 +1413,7 @@ body.is-studio:not(.is-artboard-active) .actionbar .studio-panel-head{display:no
   <div class="offline-banner" id="offline-banner" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><div class="ab-copy"><strong id="offline-title">Tuval servisine ulaşılamıyor</strong><small id="offline-detail"></small></div><button type="button" id="offline-retry">Şimdi yeniden dene</button></div>
   <div class="ab-status" id="ab-status"><span class="ab-dot" aria-hidden="true"></span><div class="ab-copy" role="status" aria-live="polite"><strong id="ab-title"></strong><small id="ab-detail"></small><small class="ab-note" id="ab-note" hidden></small><details id="ab-hook-info" hidden><summary id="ab-hook-summary">Kanca sinyali yok · Yazma engellenmeyebilir</summary><small class="ab-note bad" id="ab-hook" hidden></small></details></div><span class="ab-extra" id="ab-extra"></span></div>
   <div class="ab-actions" id="ab-actions"><button type="button" id="reject" aria-expanded="false" aria-controls="reject-panel">Reddet</button><button class="primary" type="button" id="approve">Onayla ve devam et</button></div>
+  <div class="row" id="studio-passive-row" hidden style="justify-content:flex-end;margin-top:4px"><button type="button" class="text-button" id="studio-deactivate-btn" title="Bu oturumda Tuval onay engelini kapat ve pasife geç">Bu oturumda Tuval’i pasife al</button></div>
  </div>
 <div id="reject-panel" class="revision-note" role="group" aria-labelledby="reject-label" hidden>
 <label id="reject-label" for="reject-reason">Ajana notun: plan neden geri dönsün?</label>
@@ -3326,11 +3330,11 @@ function icFrameDims(mode, desktopVpKey) {
   if (m === 'both') return { w: dVp.width + IC_DUAL_GAP + IC_WORLD_MOBILE_W, h: Math.max(dVp.height, IC_WORLD_MOBILE_H) };
   return { w: dVp.width, h: dVp.height };
 }
-function icDefaultFramePos(index, mode) {
+function icDefaultFramePos(index, mode, totalCount) {
   const d = icFrameDims(mode);
   const colW = d.w + IC_FRAME_GAP_X;
   const rowH = d.h + IC_FRAME_GAP_Y;
-  const cols = mode === 'mobile' ? 4 : (mode === 'both' ? 2 : 3);
+  const cols = mode === 'mobile' ? 4 : (mode === 'both' ? 2 : (totalCount >= 8 ? 4 : 3));
   return { x: 40 + (index % cols) * colW, y: 40 + Math.floor(index / cols) * rowH };
 }
 function icSyncFromProject() {
@@ -3416,10 +3420,10 @@ function icScheduleSave() {
     } catch { /* cevrimdisi iken bellekte kalir */ }
   }, 350);
 }
-function icFramePos(base, index) {
+function icFramePos(base, index, totalCount) {
   const cur = icState.frames[base.id];
   if (cur && Number.isFinite(cur.x) && Number.isFinite(cur.y)) return cur;
-  const def = icDefaultFramePos(index, icState.deviceMode);
+  const def = icDefaultFramePos(index, icState.deviceMode, totalCount);
   if (base.group) def.group = base.group;
   icState.frames[base.id] = def;
   return def;
@@ -3808,7 +3812,7 @@ function renderArtboard(s, e, pages, bases, m, hash) {
     const frameH = dual ? Math.max(priH, mobH) : priH;
     card.dataset.w = String(frameW);
     card.dataset.h = String(frameH);
-    const pos = icFramePos(base, index);
+    const pos = icFramePos(base, index, bases.length);
     card.style.left = pos.x + 'px';
     card.style.top = pos.y + 'px';
     card.style.width = frameW + 'px';
@@ -5665,18 +5669,45 @@ function syncStudioChrome(s, st, hasPlan) {
     pill.hidden = !hasPlan && !offline;
     const notesN = s ? draftNotes(s).length : 0;
     const label = offline ? 'Bağlantı yok'
-      : (s && s.hookWarning ? 'Kanca yok' : (st ? (st.cls === 'ok' ? 'Onaylandı' : (notesN ? st.title + ' · ' + notesN + ' not' : st.title)) : 'Hazır'));
+      : (st ? (st.cls === 'ok' ? 'Onaylandı' : (notesN ? st.title + ' · ' + notesN + ' not' : st.title)) : 'Hazır');
     if ($('studio-gate-text')) $('studio-gate-text').textContent = label;
     if ($('studio-gate-open')) $('studio-gate-open').textContent = st && st.cls === 'ok' ? 'Durum' : 'İncele';
     if (mApprove) {
       const pending = !!(hasPlan && st && st.cls !== 'ok');
       mApprove.hidden = !pending;
-      mApprove.textContent = s && s.hookWarning ? 'Kanca!' : 'Onayla';
+      mApprove.textContent = 'Onayla';
+    }
+    const modeSel = $('activation-mode');
+    if (modeSel && state && state.settings && state.settings.activationMode) {
+      if (modeSel.value !== state.settings.activationMode) modeSel.value = state.settings.activationMode;
+    }
+    const pRow = $('studio-passive-row');
+    if (pRow) {
+      const canDeact = !!(s && s.tuvalActive && state && state.settings && state.settings.activationMode === 'on_demand');
+      pRow.hidden = !canDeact;
     }
   }
 }
 (function initStudioShellEvents() {
   const on = (node, ev, fn) => { if (node && typeof node.addEventListener === 'function') node.addEventListener(ev, fn); };
+  on($('activation-mode'), 'change', async () => {
+    const sel = $('activation-mode');
+    if (!sel) return;
+    try {
+      const { res, data } = await request('/api/settings', { method: 'POST', body: { activationMode: sel.value } });
+      if (res.ok && data && state && state.settings) {
+        state.settings.activationMode = data.activationMode;
+        renderAll();
+      }
+    } catch { /* ag hatasi */ }
+  });
+  on($('studio-deactivate-btn'), 'click', async () => {
+    const s = currentSession(); if (!s) return;
+    try {
+      const { res } = await request('/api/sessions/' + encodeURIComponent(s.id) + '/active', { method: 'POST', body: { active: false } });
+      if (res.ok) { setStudioGateOpen(false); await refresh(); }
+    } catch { /* ag hatasi */ }
+  });
   on($('design-layers-btn'), 'click', () => setStudioInspectorOpen(true, true));
   on($('studio-drawer-btn'), 'click', () => {
     const cl = document.body.classList;
@@ -6532,7 +6563,7 @@ function renderProjectSelector() {
   for (const p of ps) {
     const opt = document.createElement('option');
     opt.value = p.id;
-    const badge = p.awaitingCount ? ` (${p.awaitingCount} onay)` : (p.archived ? ' [Arşiv]' : '');
+    const badge = p.archived ? ' [Arşiv]' : '';
     opt.textContent = p.name + badge;
     if (p.id === selectedProject) opt.selected = true;
     sel.appendChild(opt);

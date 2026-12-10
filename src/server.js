@@ -17,6 +17,7 @@ const { uygulamaOzeti } = require('./uygulama');
 const { planRisk } = require('./risk');
 const { ozetle } = require('./metrics');
 const gitIz = require('./git-iz');
+const niyet = require('./niyet');
 
 const ID_RE = /^[\w.\-:]{1,100}$/;
 const KINDS = ['feature', 'page', 'screen', 'component', 'api', 'data', 'rule', 'task'];
@@ -139,12 +140,36 @@ function createApp(o = {}) {
   model.seq = Math.max(model.seq || 0, ...events.map((e) => e.seq || 0));
   // Karar kimligi sayaci proje genelinde tekildir (oturum kimliginin ilk 8 karakteri cakisabilir).
   if (!model.decSeq) model.decSeq = Object.keys(model.decisions || {}).length;
+  const optActMode = o.activationMode === 'on_demand' || o.activationMode === 'always_on' ? o.activationMode : null;
+  if (!model.settings || typeof model.settings !== 'object') model.settings = {};
+  if (model.settings.activationMode !== 'on_demand' && model.settings.activationMode !== 'always_on') {
+    model.settings.activationMode = optActMode || 'always_on';
+  }
+  const isSessionActive = (s) => {
+    if (model.settings.activationMode === 'always_on') return true;
+    return Boolean(s && s.tuvalActive === true);
+  };
+  const statusFile = path.join(dir, 'durum.json');
+  const writeStatusSnapshot = () => {
+    if (!dir || typeof fs.existsSync !== 'function' || !fs.existsSync(dir)) return;
+    try {
+      const activeSessions = Object.values(model.sessions || {})
+        .filter((x) => x && x.tuvalActive === true)
+        .map((x) => x.id)
+        .slice(-100);
+      const tmp = statusFile + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify({ activationMode: model.settings.activationMode, activeSessions }), { mode: 0o600 });
+      fs.renameSync(tmp, statusFile);
+    } catch { /* bellek-ici testlerde atlanir */ }
+  };
 
   const save = () => {
     const tmp = modelFile + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(model, null, 2));
     fs.renameSync(tmp, modelFile);
+    writeStatusSnapshot();
   };
+  writeStatusSnapshot();
   function addEvent(sid, type, data = {}) {
     const ev = { seq: ++model.seq, ts: new Date().toISOString(), session_id: sid, type, ...data };
     fs.appendFileSync(eventsFile, JSON.stringify(ev) + '\n');
@@ -790,6 +815,7 @@ function createApp(o = {}) {
         : null,
       held: held.map((w) => ({ tool: w.tool, summary: w.summary, ...tuKayit(w.tool_use_id), since: new Date(w.created).toISOString() })),
       hookWarning: s.hookYok === true,
+      tuvalActive: isSessionActive(s),
     };
   }
 
@@ -837,12 +863,39 @@ function createApp(o = {}) {
       const s = ensureSession(b.session_id, b.cwd);
       ajanEtiketle(s, b.agent);
       s.consecWaitTimeouts = 0; // kullanicinin yeni mesaji
-      addEvent(s.id, 'prompt_submit', { prompt: clip(redact(b.prompt || ''), 200) });
+      const intentInfo = niyet.detectTuvalIntent(b.prompt || '');
+      let deactivateBlocked = false;
+      if (intentInfo.intent === 'activate' && !s.tuvalActive) {
+        s.tuvalActive = true;
+        s.tuvalActivatedAt = new Date().toISOString();
+        addEvent(s.id, 'tuval_activated', { by: 'user_prompt', reason: intentInfo.reason });
+      } else if (intentInfo.intent === 'deactivate' && s.tuvalActive) {
+        // GUVENLIK: Onay bekleyen/revizyondaki veya bekleyen plani olan bir oturumda ajan kendi engelini sahte prompt ile kaldiramaz;
+        // bu durumda pasife alma yalniz UI_ONLY veya kullanici CLI ile yapilabilir.
+        const ph = phase(s);
+        if (ph === 'awaiting_approval' || ph === 'rejected' || s.designRevisionPending) {
+          deactivateBlocked = true;
+          addEvent(s.id, 'tuval_deactivate_blocked', { reason: 'onay_beklerken_prompt_ile_kapatilamaz', phase: ph });
+        } else {
+          s.tuvalActive = false;
+          addEvent(s.id, 'tuval_deactivated', { by: 'user_prompt', reason: intentInfo.reason });
+        }
+      }
+      addEvent(s.id, 'prompt_submit', { prompt: clip(redact(b.prompt || ''), 200), intent: intentInfo.intent !== 'none' ? intentInfo.intent : undefined });
       save();
       const expectedKey = proje.readProjectKey(dir, s.projectId);
       const givenKey = req && req.headers ? String(req.headers['x-tuval-project-key'] || '').trim() : '';
       const canSeeProject = Boolean((req && req.tuvalUi) || (expectedKey && matches(givenKey, expectedKey)));
-      return [200, { ok: true, phase: phase(s), access: accessInfo(), project: canSeeProject ? projectContextForAgent(s) : null }];
+      return [200, {
+        ok: true,
+        phase: phase(s),
+        tuvalActive: isSessionActive(s),
+        activationMode: model.settings.activationMode,
+        intent: intentInfo.intent,
+        ...(deactivateBlocked ? { deactivateBlocked: true } : {}),
+        access: accessInfo(),
+        project: canSeeProject ? projectContextForAgent(s) : null,
+      }];
     },
     'POST /api/plan': (b) => {
       if (!ID_RE.test(b.session_id || '')) return [400, { error: 'session_id gecersiz' }];
@@ -956,6 +1009,7 @@ function createApp(o = {}) {
         izTaban(s); // asenkron; kapi taban alinana dek bekler, bitince flush
         addEvent(s.id, 'decision_auto_approved', { revision: s.revision, actor: 'policy', policy_id: pol.id, rules_version: 1, plan_hash: hash, dosya: risk.dosyaSayisi, used: pol.used, budget: pol.budget });
       }
+      s.tuvalActive = true;
       save();
       if (protoChanged) finishPrototype(s);
       flush(s.id);
@@ -967,6 +1021,10 @@ function createApp(o = {}) {
       kancaGoruldu(b.session_id);
       const s = model.sessions[b.session_id];
       ajanEtiketle(s, b.agent);
+      // Varsayilan pasif mod (on_demand): kullanici acikca Tuval istemediyse ajanin normal isine mudahale etme.
+      if (!isSessionActive(s)) {
+        return [200, { action: 'pass', code: 'passive', reason: 'Tuval pasif modda (cagri uzerine); islem serbest.', context: '', revision: s && s.revision }];
+      }
       const waitMs = Math.max(0, Math.min(Number(b.wait_ms) || 0, maxWaitMs));
       const tool = clip(String(b.tool_name || ''), 40);
       const tuid = clip(String(b.tool_use_id || ''), 80);
@@ -1646,7 +1704,7 @@ function createApp(o = {}) {
     let mt;
     if (m === 'GET' && p === '/api/state') {
       return [200, {
-        project: model.project, now: new Date().toISOString(), settings: { strictBash },
+        project: model.project, now: new Date().toISOString(), settings: { strictBash, activationMode: model.settings.activationMode },
         browser: browserInfo(),
         projects: projectListView(),
         sessions: Object.values(model.sessions).map(sessionView).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
@@ -2082,6 +2140,30 @@ function createApp(o = {}) {
         evs = lines.slice(-20000).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
       } catch { /* kayit yok */ }
       return [200, ozetle(evs, Date.now(), gun, { kirpildi })];
+    }
+    if (p === '/api/settings' && m === 'GET') {
+      if (!req.tuvalUi) return UI_ONLY;
+      return [200, { activationMode: model.settings.activationMode, strictBash }];
+    }
+    if (p === '/api/settings' && m === 'POST') {
+      if (!req.tuvalUi) return UI_ONLY;
+      if (body.activationMode !== 'on_demand' && body.activationMode !== 'always_on') {
+        return [400, { error: 'activationMode on_demand veya always_on olmali' }];
+      }
+      model.settings.activationMode = body.activationMode;
+      addEvent('_settings', 'activation_mode_changed', { activationMode: body.activationMode, actor: 'ui' });
+      save();
+      return [200, { ok: true, activationMode: model.settings.activationMode }];
+    }
+    if ((mt = p.match(/^\/api\/sessions\/([^/]+)\/active$/)) && m === 'POST') {
+      if (!req.tuvalUi) return UI_ONLY;
+      const s = model.sessions[mt[1]]; if (!s) return [404, { error: 'oturum yok' }];
+      if (typeof body.active !== 'boolean') return [400, { error: 'active boolean olmali' }];
+      s.tuvalActive = body.active;
+      addEvent(s.id, body.active ? 'tuval_activated' : 'tuval_deactivated', { by: 'ui' });
+      save();
+      if (!body.active) flush(s.id);
+      return [200, { ok: true, tuvalActive: isSessionActive(s), activationMode: model.settings.activationMode }];
     }
     if (p === '/api/policy' && m === 'GET') {
       if (!req.tuvalUi) return UI_ONLY;
@@ -2520,6 +2602,7 @@ if (require.main === module) {
     maxWaitMs: Number(process.env.TUVAL_MAX_WAIT_MS) || undefined,
     tailscale: wantTailscale ? (tsPref.info && tsPref.info.available ? tsPref.info : true) : false,
     controlSocket: true,
+    activationMode: process.env.TUVAL_ACTIVATION_MODE === 'always_on' ? 'always_on' : 'on_demand',
   });
   onizleme.setProfileBase(app.dir); // gercek servis: onizleme profili kafesin yazamadigi veri klasorunde
   for (const sig of ['SIGINT', 'SIGTERM']) {
